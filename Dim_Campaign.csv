@@ -1,0 +1,16 @@
+﻿Campaign_ID,Campaign_Name,Campaign_Type,Marketing_Channel,Scenario_ID,Start_Date,End_Date
+101,Meta_FY26_App_Install,Acquisition,Paid Social,FY26_REVISED_MARKETING,1/01/2026,31/12/2026
+102,Meta_FY26_Gameplay_Trailer,Awareness,Paid Social,FY26_REVISED_MARKETING,1/01/2026,31/12/2026
+103,Meta_FY26_Competitive_Audience,Acquisition,Paid Social,FY26_REVISED_MARKETING,1/02/2026,31/12/2026
+104,TikTok_FY26_Gameplay_Clips,Awareness,Paid Social,FY26_REVISED_MARKETING,1/01/2026,30/11/2026
+105,TikTok_FY26_App_Install,Acquisition,Paid Social,FY26_REVISED_MARKETING,1/02/2026,31/12/2026
+106,Google_FY26_Game_Search,Acquisition,Paid Search,FY26_REVISED_MARKETING,1/01/2026,31/12/2026
+107,Google_FY26_Brand_Search,Acquisition,Paid Search,FY26_REVISED_MARKETING,1/01/2026,31/12/2026
+108,Google_FY26_Visitor_Retarget,Retargeting,Paid Search,FY26_REVISED_MARKETING,1/03/2026,31/12/2026
+109,YouTube_FY26_Gameplay_Explainer,Awareness,Paid Video,FY26_REVISED_MARKETING,1/01/2026,31/12/2026
+110,YouTube_FY26_Competition_Ad,Acquisition,Paid Video,FY26_REVISED_MARKETING,1/02/2026,31/12/2026
+111,Perth_FY26_Creator_Collab,Acquisition,Creator Partnerships,FY26_REVISED_MARKETING,1/03/2026,30/09/2026
+112,AU_FY26_Creator_Collab,Acquisition,Creator Partnerships,FY26_REVISED_MARKETING,1/04/2026,31/12/2026
+113,FY26_Championship_Interest_List,Waitlist,Paid Social,FY26_REVISED_MARKETING,1/04/2026,30/06/2026
+114,FY26_Championship_App_Push,Acquisition,Paid Social,FY26_REVISED_MARKETING,1/07/2026,31/10/2026
+115,Google_FY26_Android_Install,Acquisition,Paid Search,FY26_REVISED_MARKETING,1/03/2026,31/12/2026

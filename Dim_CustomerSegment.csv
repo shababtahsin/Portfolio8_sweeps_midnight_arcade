@@ -1,0 +1,62 @@
+﻿CustomerSegment_ID,Behaviour_Segment,Gender,Age_Group,Segment_Source
+1,Unknown / Unclassified,Undisclosed,Unknown,Unclassified paid-media audience
+2,Free Only,Woman,18-24,Synthetic targeting persona - not observed player behaviour
+3,Free Only,Man,18-24,Synthetic targeting persona - not observed player behaviour
+4,Free Only,Undisclosed,18-24,Synthetic targeting persona - not observed player behaviour
+5,Free Only,Woman,25-34,Synthetic targeting persona - not observed player behaviour
+6,Free Only,Man,25-34,Synthetic targeting persona - not observed player behaviour
+7,Free Only,Undisclosed,25-34,Synthetic targeting persona - not observed player behaviour
+8,Free Only,Woman,35-44,Synthetic targeting persona - not observed player behaviour
+9,Free Only,Man,35-44,Synthetic targeting persona - not observed player behaviour
+10,Free Only,Undisclosed,35-44,Synthetic targeting persona - not observed player behaviour
+11,Free Only,Woman,45+,Synthetic targeting persona - not observed player behaviour
+12,Free Only,Man,45+,Synthetic targeting persona - not observed player behaviour
+13,Free Only,Undisclosed,45+,Synthetic targeting persona - not observed player behaviour
+14,Casual Competitive,Woman,18-24,Synthetic targeting persona - not observed player behaviour
+15,Casual Competitive,Man,18-24,Synthetic targeting persona - not observed player behaviour
+16,Casual Competitive,Undisclosed,18-24,Synthetic targeting persona - not observed player behaviour
+17,Casual Competitive,Woman,25-34,Synthetic targeting persona - not observed player behaviour
+18,Casual Competitive,Man,25-34,Synthetic targeting persona - not observed player behaviour
+19,Casual Competitive,Undisclosed,25-34,Synthetic targeting persona - not observed player behaviour
+20,Casual Competitive,Woman,35-44,Synthetic targeting persona - not observed player behaviour
+21,Casual Competitive,Man,35-44,Synthetic targeting persona - not observed player behaviour
+22,Casual Competitive,Undisclosed,35-44,Synthetic targeting persona - not observed player behaviour
+23,Casual Competitive,Woman,45+,Synthetic targeting persona - not observed player behaviour
+24,Casual Competitive,Man,45+,Synthetic targeting persona - not observed player behaviour
+25,Casual Competitive,Undisclosed,45+,Synthetic targeting persona - not observed player behaviour
+26,Regular / Sub,Woman,18-24,Synthetic targeting persona - not observed player behaviour
+27,Regular / Sub,Man,18-24,Synthetic targeting persona - not observed player behaviour
+28,Regular / Sub,Undisclosed,18-24,Synthetic targeting persona - not observed player behaviour
+29,Regular / Sub,Woman,25-34,Synthetic targeting persona - not observed player behaviour
+30,Regular / Sub,Man,25-34,Synthetic targeting persona - not observed player behaviour
+31,Regular / Sub,Undisclosed,25-34,Synthetic targeting persona - not observed player behaviour
+32,Regular / Sub,Woman,35-44,Synthetic targeting persona - not observed player behaviour
+33,Regular / Sub,Man,35-44,Synthetic targeting persona - not observed player behaviour
+34,Regular / Sub,Undisclosed,35-44,Synthetic targeting persona - not observed player behaviour
+35,Regular / Sub,Woman,45+,Synthetic targeting persona - not observed player behaviour
+36,Regular / Sub,Man,45+,Synthetic targeting persona - not observed player behaviour
+37,Regular / Sub,Undisclosed,45+,Synthetic targeting persona - not observed player behaviour
+38,Hardcore,Woman,18-24,Synthetic targeting persona - not observed player behaviour
+39,Hardcore,Man,18-24,Synthetic targeting persona - not observed player behaviour
+40,Hardcore,Undisclosed,18-24,Synthetic targeting persona - not observed player behaviour
+41,Hardcore,Woman,25-34,Synthetic targeting persona - not observed player behaviour
+42,Hardcore,Man,25-34,Synthetic targeting persona - not observed player behaviour
+43,Hardcore,Undisclosed,25-34,Synthetic targeting persona - not observed player behaviour
+44,Hardcore,Woman,35-44,Synthetic targeting persona - not observed player behaviour
+45,Hardcore,Man,35-44,Synthetic targeting persona - not observed player behaviour
+46,Hardcore,Undisclosed,35-44,Synthetic targeting persona - not observed player behaviour
+47,Hardcore,Woman,45+,Synthetic targeting persona - not observed player behaviour
+48,Hardcore,Man,45+,Synthetic targeting persona - not observed player behaviour
+49,Hardcore,Undisclosed,45+,Synthetic targeting persona - not observed player behaviour
+50,Whale,Woman,18-24,Synthetic targeting persona - not observed player behaviour
+51,Whale,Man,18-24,Synthetic targeting persona - not observed player behaviour
+52,Whale,Undisclosed,18-24,Synthetic targeting persona - not observed player behaviour
+53,Whale,Woman,25-34,Synthetic targeting persona - not observed player behaviour
+54,Whale,Man,25-34,Synthetic targeting persona - not observed player behaviour
+55,Whale,Undisclosed,25-34,Synthetic targeting persona - not observed player behaviour
+56,Whale,Woman,35-44,Synthetic targeting persona - not observed player behaviour
+57,Whale,Man,35-44,Synthetic targeting persona - not observed player behaviour
+58,Whale,Undisclosed,35-44,Synthetic targeting persona - not observed player behaviour
+59,Whale,Woman,45+,Synthetic targeting persona - not observed player behaviour
+60,Whale,Man,45+,Synthetic targeting persona - not observed player behaviour
+61,Whale,Undisclosed,45+,Synthetic targeting persona - not observed player behaviour
