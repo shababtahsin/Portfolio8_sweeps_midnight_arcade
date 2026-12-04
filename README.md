@@ -31,6 +31,8 @@ The objective is simple: **help the business acquire more customers while making
 | Click-to-Install Rate | 16.86% |
 | Install-to-Registration Rate | 71.66% |
 
+> This project uses synthetic marketing data to simulate business performance and support analytical decision-making.
+
 ---
 
 ## 2. Business Objectives
@@ -58,7 +60,7 @@ The objective is simple: **help the business acquire more customers while making
 - **Paid Video** costs more than six times as much per installation as Paid Search.
 - **Google Game Search** leads individual campaign acquisition with 1,660 installations.
 - **Google Visitor Retarget** achieves the lowest campaign cost per installation at A$1.76.
-- **Android** delivers more installations and registrations at a lower acquisition cost than iOS.
+- **Android** delivers more installations and registrations at a lower installation cost than iOS.
 - **12.01% of registrations** lack audience classification, limiting detailed customer targeting.
 
 ---
@@ -71,7 +73,7 @@ The objective is simple: **help the business acquire more customers while making
 
 **Purpose:** Provides management with an overview of advertising expenditure, customer acquisition, conversion rates and marketing efficiency.
 
-**Key Discovery:** Only 16.86% of clicks convert into installations, highlighting an important opportunity to improve the customer acquisition process.
+**Key Discovery:** Only 16.86% of clicks convert into installations, highlighting an important area for investigating customer acquisition performance.
 
 ---
 
@@ -151,17 +153,22 @@ The objective is simple: **help the business acquire more customers while making
 
 ---
 
-## 5. Strategic Recommendations
+## 5. Business Recommendations
 
-1. Test reallocating advertising expenditure from Paid Video towards Paid Search.
-2. Test scaling Google Game Search and Google Visitor Retarget campaigns.
-3. Prioritise Android acquisition tests while investigating iOS conversion efficiency.
-4. Improve audience classification and customer targeting.
-5. Monitor marketing costs and conversion performance monthly.
+| Recommendation | Expected Business Benefit |
+|---|---|
+| Reallocate advertising expenditure from Paid Video towards Paid Search | Reduce inefficient advertising expenditure and potentially increase customer acquisition. |
+| Scale Google Game Search and Google Visitor Retarget through controlled testing | Acquire more customers at a lower cost. |
+| Prioritise Android acquisition tests while investigating iOS performance | Improve mobile marketing efficiency. |
+| Investigate the low click-to-install conversion rate | Convert more interested customers into actual players. |
+| Improve audience classification | Improve customer targeting and advertising relevance. |
+| Establish monthly marketing performance reviews | Identify underperforming campaigns and respond earlier. |
 
 ### Potential Commercial Value — Budget Reallocation
 
-An illustrative scenario demonstrates the potential impact of reallocating A$1,000 from Paid Video towards Paid Search.
+The analysis identifies an opportunity to generate more installations without increasing the existing A$33,450 marketing expenditure.
+
+A hypothetical reallocation of A$1,000 from Paid Video towards Paid Search demonstrates this opportunity.
 
 | Metric | Paid Video | Paid Search |
 |---|---:|---:|
@@ -169,11 +176,10 @@ An illustrative scenario demonstrates the potential impact of reallocating A$1,0
 | Cost per Install | A$14.50 | A$2.35 |
 | Estimated Installations | 69 | 426 |
 
-**Potential additional installations: approximately 357.**
+- **Potential additional installations:** Approximately 357
+- **Additional marketing expenditure:** A$0
 
-**Additional marketing expenditure: A$0.**
-
-This scenario assumes unchanged acquisition costs and sufficient channel capacity. It represents a potential opportunity, not a guaranteed outcome.
+This scenario assumes unchanged acquisition costs and sufficient channel capacity. Actual results require controlled testing.
 
 ---
 
@@ -201,6 +207,8 @@ flowchart TD
 | Dim_Geography | 5 | Australian market analysis |
 | Dim_Platform | 2 | Android and iOS analysis |
 | Dim_CustomerSegment | 61 | Synthetic audience targeting |
+
+Each fact table record represents a marketing performance observation rather than an individual customer.
 
 ---
 
@@ -244,6 +252,15 @@ The SQL component covers seven analytical phases:
 - Interactive dashboards, slicers and navigation.
 - Executive reporting and business performance monitoring.
 
+### Data Quality
+
+- Duplicate and missing value checks.
+- Data-type validation and standardisation.
+- Primary and foreign key validation.
+- Numerical and financial data validation.
+- Referential integrity checks.
+- Metric reconciliation.
+
 ---
 
 ## 8. Tools & Technologies
@@ -282,6 +299,31 @@ To reproduce the SQL analysis, open the SQL script in SQL Server Management Stud
 - Dashboard design images may contain illustrative figures that differ from the underlying dataset.
 - Recommendations require real-world testing before implementation.
 - Estimated acquisition improvements are hypothetical, not realised commercial results.
+- Customer lifetime value, retention and profitability require additional customer and revenue data.
+
+---
+
+## 11. Conclusion
+
+The Midnight Arcade project demonstrates how marketing data can be transformed into practical business intelligence that supports better commercial decisions.
+
+The analysis identifies opportunities to improve advertising efficiency, reduce customer acquisition costs and make better use of existing marketing resources.
+
+### Value Delivered to the Business
+
+| Business Value | Description |
+|---|---|
+| Reduce Wasted Money | Identify advertising activities that deliver insufficient results. |
+| Acquire More Customers for Less | Identify opportunities to improve acquisition without increasing expenditure. |
+| Better Decision-Making | Support marketing investment decisions with measurable evidence. |
+| Save Time | Centralise marketing information and reduce manual reporting requirements. |
+| Identify Problems Early | Monitor underperforming campaigns and emerging business opportunities. |
+
+By combining SQL Server, Power Query, DAX and Power BI, the project delivers an integrated analytical solution that goes beyond reporting and supports business decision-making.
+
+The findings provide a foundation for real-world marketing experiments and continuous performance improvement.
+
+**The ultimate objective is to help the business save money, save time, make better decisions and grow more efficiently.**
 
 ---
 
