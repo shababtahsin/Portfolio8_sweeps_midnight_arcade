@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Midnight Arcade | Budget Estimation Dashboard</title>
+<style>
+  :root { --bg:#0f1220; --panel:#181c2e; --line:#2a2f48; --text:#e8eaf3; --muted:#9097b3; --accent:#7c5cff; --good:#2ec4a6; --warn:#ffb347; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:Segoe UI, Arial, sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:18px 28px; border-bottom:1px solid var(--line); }
+  header h1 { margin:0; font-size:20px; }
+  header p { margin:4px 0 0; color:var(--muted); font-size:12px; }
+  .wrap { display:grid; grid-template-columns:320px 1fr; gap:18px; padding:18px 28px; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  .panel h2 { margin:0 0 12px; font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }
+  label { display:flex; justify-content:space-between; font-size:13px; margin-top:12px; }
+  input[type=range] { width:100%; accent-color:var(--accent); }
+  .budget-val { font-size:26px; font-weight:700; color:var(--accent); }
+  .toggle { display:flex; gap:6px; margin-top:8px; }
+  .toggle button { flex:1; padding:7px; border:1px solid var(--line); background:transparent; color:var(--muted); border-radius:6px; cursor:pointer; font-size:12px; }
+  .toggle button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .mixnote { font-size:11px; color:var(--muted); margin-top:8px; }
+  .btn { margin-top:10px; width:100%; padding:7px; border:1px solid var(--line); background:transparent; color:var(--text); border-radius:6px; cursor:pointer; font-size:12px; }
+  .kpis { display:grid; grid-template-columns:repeat(5,1fr); gap:10px; }
+  .kpi { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px; }
+  .kpi .t { font-size:11px; color:var(--muted); text-transform:uppercase; }
+  .kpi .v { font-size:20px; font-weight:700; margin-top:4px; }
+  .grid2 { display:grid; grid-template-columns:1.4fr 1fr; gap:18px; margin-top:18px; }
+  table { width:100%; border-collapse:collapse; font-size:12px; }
+  th, td { padding:7px 6px; border-bottom:1px solid var(--line); text-align:right; }
+  th:first-child, td:first-child { text-align:left; }
+  th { color:var(--muted); font-weight:600; }
+  .warn { color:var(--warn); }
+  #flag { margin-top:10px; font-size:12px; }
+  canvas { width:100%; height:260px; }
+  footer { padding:0 28px 18px; font-size:11px; color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Midnight Arcade: Budget Estimation Dashboard</h1>
+  <p>Virtual Escapes Gaming | Baseline = simulated 2026 marketing data (A$33,450 spend, 10,000 records). These are estimates, not forecasts.</p>
+</header>
+
+<div class="wrap">
+  <!-- CONTROLS -->
+  <div>
+    <div class="panel">
+      <h2>Total Budget</h2>
+      <div class="budget-val" id="budgetOut"></div>
+      <input type="range" id="budget" min="0" max="33450" step="50" value="33450">
+
+      <h2 style="margin-top:18px">Scaling Model</h2>
+      <div class="toggle">
+        <button id="mLinear" class="on">Linear</button>
+        <button id="mDim">Diminishing Returns</button>
+      </div>
+      <label>Saturation exponent (k) <span id="kOut"></span></label>
+      <input type="range" id="k" min="0.5" max="1" step="0.05" value="0.85" disabled>
+      <div class="mixnote">k = 1 is linear. Lower k means each extra dollar buys less. The curve passes through the historical result at historical channel spend.</div>
+    </div>
+
+    <div class="panel" style="margin-top:18px">
+      <h2>Channel Mix (%)</h2>
+      <div id="mixSliders"></div>
+      <div class="mixnote" id="mixTotal"></div>
+      <button class="btn" id="reset">Reset to historical mix</button>
+    </div>
+  </div>
+
+  <!-- OUTPUT -->
+  <div>
+    <div class="kpis" id="kpis"></div>
+    <div class="grid2">
+      <div class="panel">
+        <h2>Estimated Installs &amp; Cost per Install vs Budget</h2>
+        <canvas id="chart"></canvas>
+      </div>
+      <div class="panel">
+        <h2>Channel Breakdown</h2>
+        <table id="chTable"></table>
+        <div id="flag"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<footer>
+  Method: Estimated volume per channel = Historical volume × (Channel spend ÷ Historical channel spend)^k. Mix sliders are normalised to 100%.
+  Linear mode assumes constant historical cost rates and unlimited channel capacity. Diminishing-returns mode uses an assumed saturation curve, not one fitted to the data.
+</footer>
+
+<script>
+// ---- HISTORICAL BASELINE (verified against sweeps_cleaned_dataset.xlsx) ----
+const BASE = [
+  { ch:"Paid Search",          spend:9193.00,  impr:234386,  clicks:14511, inst:3913, reg:2921 },
+  { ch:"Paid Social",          spend:17533.02, impr:1303432, clicks:25403, inst:3023, reg:2084 },
+  { ch:"Paid Video",           spend:5047.68,  impr:446769,  clicks:3790,  inst:348,  reg:208  },
+  { ch:"Creator Partnerships", spend:1676.30,  impr:100758,  clicks:3082,  inst:603,  reg:439  }
+];
+const TOTAL_HIST = 33450;
+const HIST_MIX = BASE.map(b => +(b.spend / TOTAL_HIST * 100).toFixed(2)); // 27.48 / 52.42 / 15.09 / 5.01
+
+let mode = "linear";
+const $ = id => document.getElementById(id);
+const aud = (v, d=2) => "A$" + v.toLocaleString("en-AU", { minimumFractionDigits:d, maximumFractionDigits:d });
+const num = v => Math.round(v).toLocaleString("en-AU");
+const pct = v => (v * 100).toFixed(2) + "%";
+const safe = (a, b) => b > 0 ? a / b : NaN;
+
+// build mix sliders
+$("mixSliders").innerHTML = BASE.map((b, i) =>
+  `<label>${b.ch} <span id="mixOut${i}"></span></label>
+   <input type="range" id="mix${i}" min="0" max="100" step="0.01" value="${HIST_MIX[i]}">`).join("");
+
+function getMix() { return BASE.map((_, i) => +$("mix" + i).value); }
+function getK() { return mode === "linear" ? 1 : +$("k").value; }
+
+// core model
+function estimate(budget, mix, k) {
+  const mixTot = mix.reduce((a, b) => a + b, 0);
+  const rows = BASE.map((b, i) => {
+    const share = mixTot > 0 ? mix[i] / mixTot : 0;
+    const spend = budget * share;
+    const f = spend > 0 ? Math.pow(spend / b.spend, k) : 0;
+    return { ch:b.ch, share, spend, impr:b.impr*f, clicks:b.clicks*f, inst:b.inst*f, reg:b.reg*f, extrap: spend > b.spend };
+  });
+  const t = rows.reduce((a, r) => ({ spend:a.spend+r.spend, impr:a.impr+r.impr, clicks:a.clicks+r.clicks, inst:a.inst+r.inst, reg:a.reg+r.reg }),
+                        { spend:0, impr:0, clicks:0, inst:0, reg:0 });
+  return { rows, t, mixTot };
+}
+
+function render() {
+  const budget = +$("budget").value, mix = getMix(), k = getK();
+  $("budgetOut").textContent = aud(budget, 0);
+  $("kOut").textContent = k.toFixed(2);
+  mix.forEach((m, i) => $("mixOut" + i).textContent = m.toFixed(2) + "%");
+
+  const { rows, t, mixTot } = estimate(budget, mix, k);
+  $("mixTotal").innerHTML = `Raw total: ${mixTot.toFixed(2)}%` + (Math.abs(mixTot - 100) > 0.01 ? " (normalised to 100%)" : "");
+
+  const cards = [
+    ["Spend", aud(t.spend, 0)], ["Impressions", num(t.impr)], ["Clicks", num(t.clicks)],
+    ["Installs", num(t.inst)], ["Registrations", num(t.reg)],
+    ["CTR", pct(safe(t.clicks, t.impr))], ["Click → Install", pct(safe(t.inst, t.clicks))],
+    ["Install → Reg", pct(safe(t.reg, t.inst))], ["Cost / Install", aud(safe(t.spend, t.inst))],
+    ["Cost / Registration", aud(safe(t.spend, t.reg))]
+  ];
+  $("kpis").innerHTML = cards.map(([a, b]) => `<div class="kpi"><div class="t">${a}</div><div class="v">${b.includes("NaN") ? "–" : b}</div></div>`).join("");
+
+  $("chTable").innerHTML =
+    `<tr><th>Channel</th><th>Mix</th><th>Spend</th><th>Installs</th><th>Regs</th><th>CPI</th></tr>` +
+    rows.map(r => `<tr class="${r.extrap ? "warn" : ""}"><td>${r.ch}${r.extrap ? " ⚠" : ""}</td><td>${(r.share*100).toFixed(1)}%</td>
+      <td>${aud(r.spend, 0)}</td><td>${num(r.inst)}</td><td>${num(r.reg)}</td><td>${r.inst > 0 ? aud(r.spend / r.inst) : "–"}</td></tr>`).join("");
+
+  const ex = rows.filter(r => r.extrap).map(r => r.ch);
+  $("flag").innerHTML = ex.length
+    ? `<span class="warn">⚠ ${ex.join(", ")} exceed${ex.length === 1 ? "s" : ""} historical spend. That is outside the observed range, so treat it as extrapolation.</span>`
+    : `<span style="color:var(--good)">✓ All channels are within historical spend range.</span>`;
+
+  drawChart(budget, mix, k);
+}
+
+function drawChart(cur, mix, k) {
+  const c = $("chart"), dpr = window.devicePixelRatio || 1;
+  const W = c.clientWidth, H = c.clientHeight;
+  c.width = W * dpr; c.height = H * dpr;
+  const g = c.getContext("2d"); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
+  const P = { l:50, r:50, t:12, b:28 }, w = W - P.l - P.r, h = H - P.t - P.b;
+
+  const pts = [];
+  for (let b = 500; b <= TOTAL_HIST; b += 250) { const e = estimate(b, mix, k); pts.push({ b, inst:e.t.inst, cpi:safe(e.t.spend, e.t.inst) }); }
+  const maxI = Math.max(...pts.map(p => p.inst)) * 1.1 || 1;
+  const cpis = pts.map(p => p.cpi).filter(isFinite);
+  const maxC = Math.max(...cpis) * 1.2 || 1;
+  const x = b => P.l + (b / TOTAL_HIST) * w, yI = v => P.t + h - (v / maxI) * h, yC = v => P.t + h - (v / maxC) * h;
+
+  g.strokeStyle = "#2a2f48"; g.fillStyle = "#9097b3"; g.font = "10px Segoe UI"; g.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const yy = P.t + h * i / 4; g.beginPath(); g.moveTo(P.l, yy); g.lineTo(P.l + w, yy); g.stroke();
+    g.textAlign = "right"; g.fillText(num(maxI * (1 - i / 4)), P.l - 6, yy + 3);
+    g.textAlign = "left";  g.fillText("A$" + (maxC * (1 - i / 4)).toFixed(2), P.l + w + 6, yy + 3);
+  }
+  g.textAlign = "center";
+  [0, 10000, 20000, 30000].forEach(v => g.fillText("A$" + (v / 1000) + "k", x(v), H - 8));
+
+  const line = (key, y, col) => { g.strokeStyle = col; g.lineWidth = 2; g.beginPath();
+    pts.forEach((p, i) => isFinite(p[key]) && (i ? g.lineTo(x(p.b), y(p[key])) : g.moveTo(x(p.b), y(p[key])))); g.stroke(); };
+  line("inst", yI, "#7c5cff"); line("cpi", yC, "#2ec4a6");
+
+  g.strokeStyle = "#ffb347"; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(x(cur), P.t); g.lineTo(x(cur), P.t + h); g.stroke(); g.setLineDash([]);
+  g.textAlign = "left"; g.fillStyle = "#7c5cff"; g.fillText("● Installs (left)", P.l + 6, P.t + 12);
+  g.fillStyle = "#2ec4a6"; g.fillText("● Cost / Install (right)", P.l + 110, P.t + 12);
+}
+
+$("budget").oninput = render; $("k").oninput = render;
+BASE.forEach((_, i) => $("mix" + i).oninput = render);
+$("mLinear").onclick = () => { mode = "linear"; $("mLinear").classList.add("on"); $("mDim").classList.remove("on"); $("k").disabled = true; render(); };
+$("mDim").onclick = () => { mode = "dim"; $("mDim").classList.add("on"); $("mLinear").classList.remove("on"); $("k").disabled = false; render(); };
+$("reset").onclick = () => { BASE.forEach((_, i) => $("mix" + i).value = HIST_MIX[i]); render(); };
+window.onresize = render;
+render();
+</script>
+</body>
+</html>
