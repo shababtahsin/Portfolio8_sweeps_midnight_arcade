@@ -67,13 +67,17 @@ The objective is simple: **help the business acquire more customers while making
 
 ## 4. Power BI Dashboard
 
+The eight dashboard screenshots below are taken from the Midnight Arcade Power BI report.
+
 ### Page 1 — Executive Marketing Overview
 
 ![Executive Marketing Overview](screenshots/marketing_analytics_1.png)
 
 **Purpose:** Provides management with an overview of advertising expenditure, customer acquisition, conversion rates and marketing efficiency.
 
-**Key Discovery:** Only 16.86% of clicks convert into installations, highlighting an important area for investigating customer acquisition performance.
+**Key Discovery:** Only 16.86% of clicks convert into installations across the full dataset, highlighting an important area for investigating customer acquisition performance.
+
+*The screenshot demonstrates the dashboard with Perth selected. The executive summary figures represent all five Australian markets.*
 
 ---
 
@@ -104,6 +108,8 @@ The objective is simple: **help the business acquire more customers while making
 **Purpose:** Compares marketing performance across Perth, Sydney, Melbourne, Brisbane and Adelaide.
 
 **Business Insight:** Comparing acquisition volume alongside acquisition costs allows management to distinguish high-volume markets from cost-efficient markets and make better regional investment decisions.
+
+Sydney generates the highest installation volume with 2,285 installations, while Perth achieves the lowest cost per registration at approximately A$5.52.
 
 ---
 
@@ -183,7 +189,52 @@ This scenario assumes unchanged acquisition costs and sufficient channel capacit
 
 ---
 
-## 6. Dataset & Data Model
+## 6. Commercial Results & Business Value
+
+The analytical findings were translated into measurable commercial opportunities to help management understand the potential benefits of implementing the recommendations.
+
+| Discovery | Business Capability Demonstrated | Quantifiable Business Benefit |
+|---|---|---|
+| Paid Video costs A$14.50 per installation compared with A$2.35 for Paid Search. | Identification of inefficient expenditure. | **357 potential additional installations.** Redirecting A$1,000 from Paid Video to Paid Search could generate approximately 426 installations instead of 69, without increasing advertising expenditure. |
+| Paid Search generates 49.6% of installations using only 27.5% of the advertising budget. | Resource allocation and investment optimisation. | **253 potential additional installations.** Paid Search generates approximately 1.8 times the average installation output per advertising dollar. Redirecting A$1,000 from Paid Social to Paid Search could generate 253 additional installations within the existing budget. |
+| Google Visitor Retarget achieves a cost per installation of A$1.76, compared with the overall average of A$4.24. | Campaign benchmarking and cost reduction. | **A$2,480 in potential savings per 1,000 installations.** Acquiring 1,000 installations would cost A$1,760 through Google Visitor Retarget instead of A$4,240 at the overall average acquisition cost. |
+| 38,899 advertisement clicks did not convert into installations. | Customer acquisition and conversion analysis. | **1,470 potential additional installations and approximately 1,054 additional registrations.** Improving click-to-install conversion from 16.86% to 20%, while maintaining existing click volume and registration conversion rates, could generate these additional results. |
+| Android generates installations at A$4.03 compared with A$4.56 for iOS. | Operational efficiency and platform benchmarking. | **A$530 in potential savings per 1,000 installations.** Acquiring 1,000 installations through Android would cost A$4,030 compared with A$4,560 through iOS, representing an approximately 11.6% reduction in acquisition costs. |
+| 679 registrations lack audience classification. | Data quality management and customer intelligence. | **679 additional classifiable registrations.** Accurately resolving all missing classifications could increase audience classification coverage from 87.99% to 100%, supporting more informed customer targeting. The financial benefit cannot be quantified from the available data. |
+
+### Commercial Value at a Glance
+
+| Business Opportunity | Potential Benefit |
+|---|---:|
+| Paid Video to Paid Search budget reallocation | +357 installations per A$1,000 |
+| Paid Social to Paid Search budget reallocation | +253 installations per A$1,000 |
+| Google Visitor Retarget campaign optimisation | A$2,480 savings per 1,000 installations |
+| Customer conversion improvement | +1,470 installations |
+| Customer registration improvement | +1,054 registrations |
+| Android platform prioritisation | A$530 savings per 1,000 installations |
+| Audience data quality improvement | 679 additional classified registrations |
+
+### Analytical Integrity & Disclaimer
+
+All findings are derived from synthetic marketing data.
+
+The quantified commercial benefits are hypothetical scenarios calculated using the documented marketing performance figures. They do not represent realised savings, additional revenue or achieved customer growth.
+
+The scenarios assume:
+
+- Unchanged customer acquisition costs.
+- Sufficient campaign and platform capacity.
+- Unchanged advertising click volume where applicable.
+- Consistent installation-to-registration conversion rates.
+- Accurate resolution of missing audience classifications.
+
+Each scenario represents an independent business opportunity. The estimated benefits should not be added together, as some scenarios may overlap.
+
+Actual commercial outcomes require controlled testing and real-world validation. Improving conversion rates may also require additional operational investment.
+
+---
+
+## 7. Dataset & Data Model
 
 The project uses 10,000 synthetic marketing performance records covering 15 campaigns, four marketing channels and five Australian markets.
 
@@ -212,7 +263,7 @@ Each fact table record represents a marketing performance observation rather tha
 
 ---
 
-## 7. Analytical Workflow
+## 8. Analytical Workflow
 
 ```mermaid
 flowchart LR
@@ -263,7 +314,7 @@ The SQL component covers seven analytical phases:
 
 ---
 
-## 8. Tools & Technologies
+## 9. Tools & Technologies
 
 | Technology | Application |
 |---|---|
@@ -277,7 +328,7 @@ The SQL component covers seven analytical phases:
 
 ---
 
-## 9. Repository Files
+## 10. Repository Files
 
 | File | Description |
 |---|---|
@@ -293,17 +344,17 @@ To reproduce the SQL analysis, open the SQL script in SQL Server Management Stud
 
 ---
 
-## 10. Project Limitations
+## 11. Project Limitations
 
 - The project uses synthetic marketing data for business analysis and scenario modelling.
-- Dashboard design images may contain illustrative figures that differ from the underlying dataset.
+- Dashboard screenshots may display rounded figures or filtered results that differ from the full dataset totals.
 - Recommendations require real-world testing before implementation.
 - Estimated acquisition improvements are hypothetical, not realised commercial results.
 - Customer lifetime value, retention and profitability require additional customer and revenue data.
 
 ---
 
-## 11. Conclusion
+## 12. Conclusion
 
 The Midnight Arcade project demonstrates how marketing data can be transformed into practical business intelligence that supports better commercial decisions.
 
