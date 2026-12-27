@@ -67,7 +67,7 @@ The objective is simple: **help the business acquire more customers while making
 
 ## 4. Power BI Dashboard
 
-The eight dashboard screenshots below are taken from the Midnight Arcade Power BI report.
+The screenshots below show the eight pages of the Midnight Arcade Power BI report. All pages show the full year 2026 unless a note says otherwise.
 
 ### Page 1 — Executive Marketing Overview
 
@@ -77,7 +77,17 @@ The eight dashboard screenshots below are taken from the Midnight Arcade Power B
 
 **Key Discovery:** Only 16.86% of clicks convert into installations across the full dataset, highlighting an important area for investigating customer acquisition performance.
 
-*The screenshot demonstrates the dashboard with Perth selected. The executive summary figures represent all five Australian markets.*
+*The screenshot has the DATE filter set to October (month 10), so its figures cover October only. The figures in the Executive Summary above cover the full year.*
+
+**October against September:**
+
+| Metric | October | Change from September |
+|---|---:|---:|
+| Advertising spend | A$2,994 | +5.63% |
+| Impressions | 191,996 | +9.14% |
+| Clicks | 4,240 | +6.67% |
+| Installations | 729 | +11.13% |
+| Registrations | 534 | +9.88% |
 
 ---
 
@@ -87,7 +97,9 @@ The eight dashboard screenshots below are taken from the Midnight Arcade Power B
 
 **Purpose:** Compares individual campaigns and marketing channels based on installations, registrations and conversion rates.
 
-**Key Discovery:** Paid Search leads customer acquisition with 3,913 installations. Google Game Search is the strongest individual campaign by installation volume.
+**Key Discovery:** Paid Search leads customer acquisition with 3,913 installations. Google Game Search is the strongest individual campaign by installation volume. These are full-year results.
+
+*The screenshot has the DATE filter set to February (month 2), so its charts cover February only.*
 
 ---
 
@@ -144,6 +156,8 @@ Sydney generates the highest installation volume with 2,285 installations, while
 ![Marketing Trends and Time Intelligence](screenshots/marketing_analytics_7.png)
 
 **Purpose:** Monitors monthly advertising expenditure, installations, registrations and changes in marketing performance.
+
+**Key Discovery:** Registrations peaked in August at 601. In December, spend fell 24.04% and registrations fell 21.58% compared with November.
 
 **Business Insight:** Monthly monitoring allows management to identify declining efficiency, investigate unusual expenditure and adjust marketing activities earlier.
 
@@ -240,6 +254,8 @@ The project uses 10,000 synthetic marketing performance records covering 15 camp
 
 A star schema was developed using one fact table and five dimension tables.
 
+![Power BI data model](screenshots/marketing_analytics_9.png)
+
 ```mermaid
 flowchart TD
 
@@ -293,7 +309,7 @@ The SQL component covers seven analytical phases:
 | 6 | Advanced SQL analytics |
 | 7 | Reporting views and final validation |
 
-**SQL techniques:** Joins, aggregations, subqueries, CTEs, window functions, ranking, rolling averages and reporting views.
+**SQL techniques:** Joins, aggregations, subqueries, CTEs, window functions, ranking, rolling averages, reporting views and a stored procedure.
 
 ### Power BI
 
@@ -336,7 +352,8 @@ The SQL component covers seven analytical phases:
 | `Dim_*.csv` | Five supporting dimension tables |
 | [sweeps_db2.sql](sweeps_db2.sql) | Complete SQL analysis |
 | [midnight_arcade_present_BI.pbix](midnight_arcade_present_BI.pbix) | Interactive Power BI report |
-| [screenshots/](screenshots/) | Eight dashboard images |
+| [screenshots/](screenshots/) | Eight dashboard pages and the data model |
+| [midnight_arcade_budget_estimator.html](midnight_arcade_budget_estimator.html) | Interactive budget estimator. Download it and open it in a browser |
 
 To explore the project, download the PBIX file and open it using Power BI Desktop.
 
