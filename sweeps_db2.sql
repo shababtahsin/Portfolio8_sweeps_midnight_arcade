@@ -1,200 +1,83 @@
-/*
-“I conducted an end-to-end SQL marketing analytics
-project for a gaming business, covering data cleaning, validation, 
-transformation and performance analysis.
-I analysed 10,000 marketing records using SQL Server, 
-CTEs and window functions to evaluate campaign conversions, 
-customer segments and advertising efficiency.
-My objective was to identify underperforming investments,
-uncover growth opportunities and deliver actionable recommendations 
-to improve marketing ROI.”
---MAIN FILE  
+-- ============================================================
+-- PORT 8: MIDNIGHT ARCADE, MARKETING ANALYSIS
+-- Author: Shah Tahsin
+-- Tools:  SQL Server, Power BI
+-- Data:   10,000 rows of synthetic marketing data for 2026, plus 5 lookup tables
+-- ============================================================
+
+-- THE BUSINESS PROBLEM
+-- Midnight Arcade spent A$33,450 on ads in 2026.
+-- Which ads bring players in cheaply, which ones waste money, and where should the next dollar go?
+
+-- THE ANSWER
+-- Move money from Paid Video to Paid Search.
+-- One install costs A$14.50 on Paid Video and A$2.35 on Paid Search.
+
+-- CONTENTS
+-- Phase 1. Set up the database and load the files
+-- Phase 2. Clean the data
+-- Phase 3. Explore the data
+-- Phase 4. Join everything into one table and build the KPIs
+-- Phase 5. Answer the business questions
+-- Phase 6. Advanced SQL (window functions, running totals, rankings)
+-- Phase 7. Final checks, views and the stored procedure
+
+-- HOW TO RUN IT
+-- 1. Change the folder path in 1.3 if your files are somewhere else.
+-- 2. Highlight one step at a time and press F5.
+-- 3. Do 1.1 to 4.3 in order first. After that, any step in Phases 5 and 6 runs on its own.
+--    Phase 7 goes in order too, because the checks need the views.
+-- 4. It builds its own database, sweeps_db3, so it can't change any other database.
+
+-- HOW TO READ EACH STEP
+-- Line 1 = step number and name.   Line 2 = what it does in plain words.
+-- FINDING = what the result shows.
 
 
-*/
+-- ============================================================
+-- PHASE 1: SET UP THE DATABASE AND LOAD THE FILES
+-- ============================================================
+
+-- ------------------------------------------------------------
+-- 1.1 CREATE DATABASE / USE
+-- ------------------------------------------------------------
+
+-- 1.1.1 Create the database
+-- Makes a new, empty database, but only if it isn't there already.
+IF NOT EXISTS (SELECT name FROM sys.databases WHERE name = 'sweeps_db3')
+    CREATE DATABASE sweeps_db3;
+GO
+
+-- 1.1.2 Go inside it
+-- Tells SQL Server which database to work in.
+USE sweeps_db3;
+GO
+
+-- 1.1.3 Check where we are
+-- Should say sweeps_db3. If it doesn't, stop here.
+SELECT DB_NAME() AS Active_Database;
 
 
--- 1.1 — CREATE DATABASE / USE
--- 1.1.1 — Create Database sweeps_db2
--- Task: Create a new database without affecting the original.
--- (We create a fresh workspace and leave the old one untouched.)
+-- ------------------------------------------------------------
+-- 1.2 CREATE TABLE / DATA TYPES
+-- ------------------------------------------------------------
 
-Create Database sweeps_db2;
-Go
+-- What one row means in each table:
+-- Dim_Campaign         one campaign          key: Campaign_ID
+-- Dim_CustomerSegment  one audience group    key: CustomerSegment_ID
+-- Dim_Date             one day               key: Date_ID
+-- Dim_Geography        one city              key: Country_ID (the file calls it Country_ID, but it's a city)
+-- Dim_Platform         one phone system      key: Platform_ID
+-- Fact_Marketing       one marketing record  key: Marketing_Performance_ID, plus the 5 keys above
 
--- 1.1 — CREATE DATABASE / USE
--- 1.1.2 — Select the Database Using USE
--- Task: Activate sweeps_db2.
--- (Tell SQL Server which database we want to work inside.)
+-- The types used in this project:
+-- VARCHAR   text                          NVARCHAR  text that can hold any language
+-- INT       whole numbers                 DECIMAL   exact numbers with cents
+-- DATE      a calendar day
 
-Use sweeps_db2 ;
-Go
-
--- 1.1 — CREATE DATABASE / USE
--- 1.1.3 — Verify Database Context
--- Task: Confirm sweeps_db2 is the active database.
--- (Check that SQL Server is working inside our new database.)
-
-Select DB_NAME() AS Active_Database;
-
-
--- 1.2 — CREATE TABLE / Data Types
--- 1.2.1 — Identify the Six Source Tables and Their Row Grain
--- Task: Document the six datasets and what each row represents.
--- (We label each table so we know exactly what one row means.)
-
-/*We determine row grain by identifying what makes one record unique in each table.
-Table	Unique identifier	Row grain
-Dim_Campaign	Campaign_ID	One campaign
-Dim_CustomerSegment	CustomerSegment_ID	One customer segment
-Dim_Date	Date_ID	One calendar date
-Dim_Geography	Country_ID	One geographic market
-Dim_Platform	Platform_ID	One platform
-Fact_Marketing	Marketing_Performance_ID	One marketing performance record
-
-How did we decide?
-1. Understand: What does the table store?
-2. Identify: Which column is intended to uniquely identify each record?
-3. Verify: Check whether that identifier is unique and non-NULL.
-4. Define: Describe what one row represents.
-Important: Row grain is not a column itself. It describes the meaning of a row. The primary key identifies that row.
-
-For example, Campaign_ID = 3 identifies a particular campaign, so the intended grain of Dim_Campaign is one campaign per row.
-
-Memory formula: TABLE PURPOSE → UNIQUE KEY → ROW GRAIN → VERIFY. ⚔️ */
-
--- 1.2 — CREATE TABLE / Data Types
--- 1.2.1 — Identify the Six Source Tables and Their Row Grain
--- Task: Document the six datasets and what each row represents.
--- (We label each table so we know exactly what one row means.)
-
-
-
-SELECT 'Dim_Campaign' AS Table_Name, 'One Campaign' AS Row_Grain
-UNION ALL
-SELECT 'Dim_CustomerSegment', 'One Customer Segment'
-UNION ALL
-SELECT 'Dim_Date', 'One Calendar Date'
-UNION ALL
-SELECT 'Dim_Geography', 'One Geographic Market'
-UNION ALL
-SELECT 'Dim_Platform', 'One Platform'
-UNION ALL
-SELECT 'Fact_Marketing', 'One Marketing Performance Record';
-
--- 1.2 — CREATE TABLE / Data Types
--- 1.2.2 — Define Column Names and SQL Data Types
--- Task: Inspect the columns and data types in our new database.
--- (We check what columns already exist before deciding how to build our tables.)
-
-Select 
-Table_Name,
-Column_Name,
-Data_Type
-FROM INFORMATION_SCHEMA.COLUMNS
-ORDER BY TABLE_NAME, ORDINAL_POSITION;
-
--- 1.2 — CREATE TABLE / Data Types
--- 1.2.3 — Identify Expected Primary and Foreign Keys
--- Task: Document the unique keys and relationships of our six tables.
--- (Primary keys identify rows; foreign keys connect tables together.)
-
-SELECT 'Dim_Campaign' AS Table_Name, 'Campaign_ID' AS Primary_Key, 'None' AS Foreign_Keys
-UNION ALL
-SELECT 'Dim_CustomerSegment', 'CustomerSegment_ID', 'None'
-UNION ALL
-SELECT 'Dim_Date', 'Date_ID', 'None'
-UNION ALL
-SELECT 'Dim_Geography', 'Country_ID', 'None'
-UNION ALL
-SELECT 'Dim_Platform', 'Platform_ID', 'None'
-UNION ALL
-SELECT 'Fact_Marketing', 'Marketing_Performance_ID',
-       'Date_ID, Campaign_ID, Country_ID, Platform_ID, CustomerSegment_ID';
-
-
--- FOREIGN KEY (FK):
--- A foreign key is a column that connects one table to another
--- by referencing a Primary Key (or another unique key) in that table.
--- Example: Fact_Marketing.Campaign_ID references Dim_Campaign.Campaign_ID.
--- This lets us JOIN marketing records with their campaign details.
--- Memory Rule: PRIMARY KEY = Identifies a row; FOREIGN KEY = Connects tables.
-
-
-/*
-SQL SERVER DATA TYPES — REFERENCE CHEAT SHEET
-
-1. INTEGER TYPES
-BIT             — Stores 0, 1, or NULL. Example: 1
-TINYINT         — Whole numbers 0 to 255. Example: 200
-SMALLINT        — Whole numbers -32,768 to 32,767. Example: 1500
-INT             — Whole numbers up to approximately ±2.1 billion. Example: 10000
-BIGINT          — Very large whole numbers. Example: 9000000000
-
-2. DECIMAL & NUMERIC TYPES
-DECIMAL(18,4)   — Exact decimal number with 18 digits, 4 after decimal. Example: 125.4567
-NUMERIC(10,2)   — Same as DECIMAL, with specified precision. Example: 1250.75
-FLOAT           — Approximate floating-point number. Example: 3.14159265
-REAL            — Lower-precision approximate floating-point number. Example: 3.14
-MONEY           — Currency-style fixed-scale number. Example: 1599.99
-SMALLMONEY      — Currency-style number with a smaller range. Example: 49.95
-
-3. TEXT / STRING TYPES
-CHAR(10)        — Fixed-length non-Unicode text. Example: 'AU'
-VARCHAR(50)     — Variable-length non-Unicode text. Example: 'Google Ads'
-VARCHAR(MAX)    — Large non-Unicode text. Example: 'Long description...'
-NCHAR(10)       — Fixed-length Unicode text. Example: N'Hello'
-NVARCHAR(100)   — Variable-length Unicode text. Example: N'Sydney'
-NVARCHAR(MAX)   — Large Unicode text. Example: N'Long description...'
-
-4. DATE & TIME TYPES
-DATE            — Stores calendar date only. Example: '2026-11-15'
-TIME            — Stores time only. Example: '14:30:00'
-DATETIME        — Stores date and time. Example: '2026-11-15 14:30:00'
-DATETIME2       — Stores date and time with greater precision. Example: '2026-11-15 14:30:00.1234567'
-SMALLDATETIME   — Stores date and time to the minute. Example: '2026-11-15 14:30'
-DATETIMEOFFSET  — Stores date, time, and UTC offset. Example: '2026-11-15 14:30:00 +08:00'
-
-5. BINARY TYPES
-BINARY(4)       — Fixed-length binary data. Example: 0x12345678
-VARBINARY(50)   — Variable-length binary data. Example: 0xABCDEF
-VARBINARY(MAX)  — Large binary data. Example: File contents
-
-6. OTHER SQL SERVER TYPES
-UNIQUEIDENTIFIER — Stores a GUID. Example: '550e8400-e29b-41d4-a716-446655440000'
-XML              — Stores XML documents. Example: '<Campaign>Google</Campaign>'
-ROWVERSION       — Auto-generated binary version for detecting row changes.
-SQL_VARIANT      — Stores values of different supported SQL types. Example: 42
-
-7. SPECIALISED TYPES
-GEOGRAPHY        — Stores geographic locations. Example: GPS coordinates
-GEOMETRY         — Stores spatial shapes. Example: Polygon
-HIERARCHYID      — Stores hierarchical positions. Example: Organisation tree
-
--------------------------------------------------------
-MOST IMPORTANT FOR MIDNIGHT ARCADE
--------------------------------------------------------
-INT             → IDs and whole-number counts
-VARCHAR         → Text and raw CSV values
-NVARCHAR        → Unicode text and categories
-DECIMAL(18,4)   → Advertising costs and financial metrics
-DATE            → Calendar dates
-DATETIME2       → Date and time when needed
-BIT             → True/false-style flags (0 or 1)
-
-MEMORY RULE:
-INT = Whole numbers
-DECIMAL = Exact decimal numbers
-VARCHAR = Text
-NVARCHAR = Unicode text
-DATE = Calendar date
-BIT = 0 or 1
-*/
-
--- 1.2 — CREATE TABLE / Data Types
--- 1.2.4 — Create Raw Landing Tables 
--- Task: Create the first table to receive campaign CSV data.
--- (We build an empty table to hold our campaign records.)
+-- 1.2.1 Create the six raw tables
+-- IDs, dates and money are loaded as text first, so a messy value can't stop the load.
+DROP TABLE IF EXISTS Dim_Campaign;
 
 CREATE TABLE Dim_Campaign (
     Campaign_ID       VARCHAR(50),
@@ -206,6 +89,8 @@ CREATE TABLE Dim_Campaign (
     End_Date          VARCHAR(50)
 );
 
+DROP TABLE IF EXISTS Dim_CustomerSegment;
+
 CREATE TABLE Dim_CustomerSegment (
     CustomerSegment_ID VARCHAR(50),
     Behaviour_Segment  NVARCHAR(100),
@@ -214,16 +99,19 @@ CREATE TABLE Dim_CustomerSegment (
     Segment_Source     NVARCHAR(100)
 );
 
+DROP TABLE IF EXISTS Dim_Date;
 
 CREATE TABLE Dim_Date (
-    Date_ID    VARCHAR(50),
-    Full_Date  VARCHAR(50),
-    Year       INT,
-    Quarter    VARCHAR(20),
-    Month      INT,
-    Day        INT,
-    Day_Name   NVARCHAR(50)
+    Date_ID   VARCHAR(50),
+    Full_Date VARCHAR(50),
+    Year      INT,
+    Quarter   VARCHAR(20),
+    Month     INT,
+    Day       INT,
+    Day_Name  NVARCHAR(50)
 );
+
+DROP TABLE IF EXISTS Dim_Geography;
 
 CREATE TABLE Dim_Geography (
     Country_ID   VARCHAR(50),
@@ -233,6 +121,7 @@ CREATE TABLE Dim_Geography (
     Market_Group NVARCHAR(100)
 );
 
+DROP TABLE IF EXISTS Dim_Platform;
 
 CREATE TABLE Dim_Platform (
     Platform_ID   VARCHAR(50),
@@ -242,6 +131,7 @@ CREATE TABLE Dim_Platform (
     Store         NVARCHAR(100)
 );
 
+DROP TABLE IF EXISTS Fact_Marketing;
 
 CREATE TABLE Fact_Marketing (
     Marketing_Performance_ID VARCHAR(50),
@@ -261,215 +151,83 @@ CREATE TABLE Fact_Marketing (
     Ad_Spend                 VARCHAR(50),
     Ad_Spend_Provenance      NVARCHAR(100)
 );
-
--- 1.2 — CREATE TABLE / Data Types
--- 1.2.4 — Verify All Six Landing Tables
--- Task: Confirm all six tables exist and contain zero records.
--- (Check that our six empty containers are ready for CSV data.)
-
-SELECT 'Dim_Campaign' AS Table_Name, COUNT(*) AS Total_Rows FROM Dim_Campaign
-UNION ALL
-SELECT 'Dim_CustomerSegment', COUNT(*) FROM Dim_CustomerSegment
-UNION ALL
-SELECT 'Dim_Date', COUNT(*) FROM Dim_Date
-UNION ALL
-SELECT 'Dim_Geography', COUNT(*) FROM Dim_Geography
-UNION ALL
-SELECT 'Dim_Platform', COUNT(*) FROM Dim_Platform
-UNION ALL
-SELECT 'Fact_Marketing', COUNT(*) FROM Fact_Marketing;
+GO
 
 
+-- ------------------------------------------------------------
+-- 1.3 BULK INSERT / CSV IMPORT
+-- ------------------------------------------------------------
 
--- 1.3 — BULK INSERT / CSV Import
--- 1.3.1 — Import all tables
--- Task: Load campaign records from CSV into SQL Server.
--- (We fill our empty campaign table with the CSV records.)
-
+-- 1.3.1 Load the six files
+-- FIRSTROW = 2 skips the header row. The tables were just rebuilt in 1.2.1, so nothing loads twice.
 BULK INSERT Dim_Campaign
 FROM 'D:\Institute of Data.Data Analyst\Data analytics\01.FINAL PROJECTS\12. Midnight arcade\project_files_active\Dim_Campaign.csv'
-WITH (
-    FORMAT = 'CSV',
-    FIRSTROW = 2,
-    FIELDQUOTE = '"',
-    ROWTERMINATOR = '0x0a'
-);
-
-BULK INSERT Dim_Date
-FROM 'D:\Institute of Data.Data Analyst\Data analytics\01.FINAL PROJECTS\12. Midnight arcade\project_files_active\Dim_Date.csv'
-WITH (
-    FORMAT = 'CSV',
-    FIRSTROW = 2,
-    FIELDQUOTE = '"',
-    ROWTERMINATOR = '0x0a'
-);
-
-
-BULK INSERT Dim_Geography
-FROM 'D:\Institute of Data.Data Analyst\Data analytics\01.FINAL PROJECTS\12. Midnight arcade\project_files_active\Dim_Geography.csv'
-WITH (
-    FORMAT = 'CSV',
-    FIRSTROW = 2,
-    FIELDQUOTE = '"',
-    ROWTERMINATOR = '0x0a'
-);
-
-
-BULK INSERT Dim_Platform
-FROM 'D:\Institute of Data.Data Analyst\Data analytics\01.FINAL PROJECTS\12. Midnight arcade\project_files_active\Dim_Platform.csv'
-WITH (
-    FORMAT = 'CSV',
-    FIRSTROW = 2,
-    FIELDQUOTE = '"',
-    ROWTERMINATOR = '0x0a'
-);
-
-BULK INSERT Fact_Marketing
-FROM 'D:\Institute of Data.Data Analyst\Data analytics\01.FINAL PROJECTS\12. Midnight arcade\project_files_active\Fact_Marketing_10000_RAW.csv'
-WITH (
-    FORMAT = 'CSV',
-    FIRSTROW = 2,
-    FIELDQUOTE = '"',
-    ROWTERMINATOR = '0x0a'
-);
+WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDQUOTE = '"', ROWTERMINATOR = '0x0a');
 
 BULK INSERT Dim_CustomerSegment
 FROM 'D:\Institute of Data.Data Analyst\Data analytics\01.FINAL PROJECTS\12. Midnight arcade\project_files_active\Dim_CustomerSegment.csv'
-WITH (
-    FORMAT = 'CSV',
-    FIRSTROW = 2,
-    FIELDQUOTE = '"',
-    ROWTERMINATOR = '0x0a'
-);
+WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDQUOTE = '"', ROWTERMINATOR = '0x0a');
 
-
--- 1.3 — BULK INSERT / CSV Import
--- 1.3.3 — Check Import Errors and Column Mapping
--- Task: Verify imported records and inspect their column values.
--- (We check that the CSV data landed in the correct places.)
-
-SELECT TOP 5 *
-FROM Dim_Campaign;
-
-SELECT TOP 5 *
-FROM Dim_CustomerSegment;
-
-SELECT TOP 5 *
-FROM Dim_Date;
-
-SELECT TOP 5 *
-FROM Dim_Geography;
-
-SELECT TOP 5 *
-FROM Dim_Platform;
-
-SELECT TOP 5 *
-FROM Fact_Marketing;
-
-
-
--- 1.4 — SELECT TOP / Initial Inspection
--- 1.4.2 — Compare Actual Columns With Source Schema
--- Task: Inspect column names, data types, and column order across all six tables.
--- (We check that every table has the correct columns in the correct places.)
-
-SELECT TABLE_NAME, ORDINAL_POSITION AS Column_No,
-       COLUMN_NAME, DATA_TYPE
-FROM INFORMATION_SCHEMA.COLUMNS
-WHERE TABLE_NAME IN ('Dim_Campaign', 'Dim_CustomerSegment',
-                     'Dim_Date', 'Dim_Geography',
-                     'Dim_Platform', 'Fact_Marketing')
-ORDER BY TABLE_NAME, ORDINAL_POSITION;
-
--- 1.4 — SELECT TOP / Initial Inspection
--- 1.4.3 — Inspect Representative Distinct Values
--- Task: Identify the different business categories in our dimension tables.
--- (We check which campaigns, customer groups, cities, and platforms exist.)
-
-SELECT DISTINCT Campaign_Type, Marketing_Channel
-FROM Dim_Campaign;
-
-SELECT DISTINCT Behaviour_Segment, Gender, Age_Group
-FROM Dim_CustomerSegment;
-
-SELECT DISTINCT City, Region
-FROM Dim_Geography;
-
-SELECT DISTINCT Platform_Name, Device_Type
-FROM Dim_Platform;
-
-
-SELECT DISTINCT Quarter, Month
-FROM Dim_Date
-ORDER BY Month;
-
--- 1.5 — COUNT / UNION ALL / CTE
--- 1.5.1 — Count Records Across All Six Datasets
--- Task: Count the total records in each imported table.
--- (We count how many rows are inside each of our six tables.)
-
-Select COUNT(*) AS total_rows from Dim_Campaign;
-Select COUNT(*) as total_rows from Dim_CustomerSegment;
-Select COUNT(*) as total_rows from Dim_Date;
-Select COUNT(*) as total_rows from Dim_Geography;
-Select COUNT(*) as total_rows from Dim_Platform;
-Select COUNT(*) as total_rows from Fact_Marketing;
-
-
--- 1.5 — COUNT / UNION ALL / CTE
--- 1.5.2 — Consolidate Table Counts Using UNION ALL
--- Task: Display row counts for all six tables in one result.
--- (We combine six separate counts into one easy-to-read table.)
-
-SELECT 'Dim_Campaign' AS Table_Name, COUNT(*) AS Total_Rows FROM Dim_Campaign
-UNION ALL
-SELECT 'Dim_CustomerSegment', COUNT(*) FROM Dim_CustomerSegment
-UNION ALL
-SELECT 'Dim_Date', COUNT(*) FROM Dim_Date
-UNION ALL
-SELECT 'Dim_Geography', COUNT(*) FROM Dim_Geography
-UNION ALL
-SELECT 'Dim_Platform', COUNT(*) FROM Dim_Platform
-UNION ALL
-SELECT 'Fact_Marketing', COUNT(*) FROM Fact_Marketing; 
-
---!!! Discrepancy 
-
--- 1.5 — COUNT / UNION ALL / CTE
--- 1.5.3 — Investigate Geography Row Count
--- Task: Check whether geographic records were imported twice.
--- (We count how many times each geographic ID appears.)
-
-SELECT Country_ID, COUNT(*) AS Record_Count
-FROM Dim_Geography
-GROUP BY Country_ID
-ORDER BY Country_ID;
-
---fix 
--- 1.5 — COUNT / UNION ALL / CTE
--- 1.5.3 — Correct Duplicate Geography Import
--- Task: Empty the duplicated table and reload the CSV once.
--- (We empty the box and refill it with the correct five records.)
-
-TRUNCATE TABLE Dim_Geography;
+BULK INSERT Dim_Date
+FROM 'D:\Institute of Data.Data Analyst\Data analytics\01.FINAL PROJECTS\12. Midnight arcade\project_files_active\Dim_Date.csv'
+WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDQUOTE = '"', ROWTERMINATOR = '0x0a');
 
 BULK INSERT Dim_Geography
 FROM 'D:\Institute of Data.Data Analyst\Data analytics\01.FINAL PROJECTS\12. Midnight arcade\project_files_active\Dim_Geography.csv'
-WITH (
-    FORMAT = 'CSV',
-    FIRSTROW = 2,
-    FIELDQUOTE = '"',
-    ROWTERMINATOR = '0x0a'
-);
+WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDQUOTE = '"', ROWTERMINATOR = '0x0a');
 
-SELECT COUNT(*) AS Total_Rows
-FROM Dim_Geography;
+BULK INSERT Dim_Platform
+FROM 'D:\Institute of Data.Data Analyst\Data analytics\01.FINAL PROJECTS\12. Midnight arcade\project_files_active\Dim_Platform.csv'
+WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDQUOTE = '"', ROWTERMINATOR = '0x0a');
 
--- 1.5 — COUNT / UNION ALL / CTE
--- 1.5.3 — Compare Counts Against CSV Source Totals
--- Task: Verify all six imported tables match their expected CSV row counts.
--- (We compare how many rows we have with how many we should have.)
+BULK INSERT Fact_Marketing
+FROM 'D:\Institute of Data.Data Analyst\Data analytics\01.FINAL PROJECTS\12. Midnight arcade\project_files_active\Fact_Marketing_10000_RAW.csv'
+WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDQUOTE = '"', ROWTERMINATOR = '0x0a');
+GO
 
+
+-- ------------------------------------------------------------
+-- 1.4 SELECT TOP / FIRST LOOK
+-- ------------------------------------------------------------
+
+-- 1.4.1 Look at the first rows
+-- Checks that each value landed in the right column.
+SELECT TOP 5 * FROM Dim_Campaign;
+SELECT TOP 5 * FROM Dim_CustomerSegment;
+SELECT TOP 5 * FROM Dim_Date;
+SELECT TOP 5 * FROM Dim_Geography;
+SELECT TOP 5 * FROM Dim_Platform;
+SELECT TOP 5 * FROM Fact_Marketing;
+
+-- FINDING: The costs are messy. Some have '$', some have 'AUD', some are plain numbers.
+
+
+-- 1.4.2 Check the columns against the files
+-- Lists every column in order with its type. The names and order must match the CSV headers.
+SELECT TABLE_NAME, ORDINAL_POSITION, COLUMN_NAME, DATA_TYPE
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_NAME IN ('Dim_Campaign', 'Dim_CustomerSegment', 'Dim_Date',
+                     'Dim_Geography', 'Dim_Platform', 'Fact_Marketing')
+ORDER BY TABLE_NAME, ORDINAL_POSITION;
+
+-- 1.4.3 Count the columns in each table
+-- A missing or extra column would show up here straight away.
+SELECT TABLE_NAME, COUNT(*) AS Total_Columns
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_NAME IN ('Dim_Campaign', 'Dim_CustomerSegment', 'Dim_Date',
+                     'Dim_Geography', 'Dim_Platform', 'Fact_Marketing')
+GROUP BY TABLE_NAME
+ORDER BY TABLE_NAME;
+
+-- FINDING: Campaign 7, CustomerSegment 5, Date 7, Geography 5, Platform 5, Marketing 16. Same as the files.
+
+
+-- ------------------------------------------------------------
+-- 1.5 COUNT / UNION ALL
+-- ------------------------------------------------------------
+
+-- 1.5.1 Compare our row counts with the files
+-- Actual should equal Expected on every line.
 SELECT 'Dim_Campaign' AS Table_Name, 15 AS Expected, COUNT(*) AS Actual FROM Dim_Campaign
 UNION ALL
 SELECT 'Dim_CustomerSegment', 61, COUNT(*) FROM Dim_CustomerSegment
@@ -482,135 +240,81 @@ SELECT 'Dim_Platform', 2, COUNT(*) FROM Dim_Platform
 UNION ALL
 SELECT 'Fact_Marketing', 10000, COUNT(*) FROM Fact_Marketing;
 
+-- FINDING: All six match.
+-- LESSON: The first time I built this, Dim_Geography had too many rows because its file was loaded twice.
+--         This count caught it. That's why 1.2.1 now drops each table before building it.
 
 
+-- ============================================================
+-- PHASE 2: CLEAN THE DATA
+-- ============================================================
 
+-- ------------------------------------------------------------
+-- 2.1 SELECT INTO / STAGING TABLES
+-- ------------------------------------------------------------
 
--- 2.1 — SELECT INTO / Staging Tables
--- 2.1.1 — Identify Source and Staging Tables
--- Task: Document the six original tables and their staging copies.
--- (We identify the originals and name the copies we'll clean.)
-
-SELECT 'Dim_Campaign' AS Source_Table, 'Dim_Campaign_Staging' AS Staging_Table
-UNION ALL
-SELECT 'Dim_CustomerSegment', 'Dim_CustomerSegment_Staging'
-UNION ALL
-SELECT 'Dim_Date', 'Dim_Date_Staging'
-UNION ALL
-SELECT 'Dim_Geography', 'Dim_Geography_Staging'
-UNION ALL
-SELECT 'Dim_Platform', 'Dim_Platform_Staging'
-UNION ALL
-SELECT 'Fact_Marketing', 'Fact_Marketing_Staging';
-
-
--- 2.1 — SELECT INTO / Staging Tables
--- 2.1.2 — Create All Six Staging Tables
--- Task: Copy all six raw tables into separate staging tables.
--- (We make working copies so our original data stays untouched.)
-
+-- 2.1.1 Make working copies
+-- We clean the copies. The raw tables are never changed, so we can always go back.
+DROP TABLE IF EXISTS Dim_Campaign_Staging;
 SELECT * INTO Dim_Campaign_Staging FROM Dim_Campaign;
 
+DROP TABLE IF EXISTS Dim_CustomerSegment_Staging;
 SELECT * INTO Dim_CustomerSegment_Staging FROM Dim_CustomerSegment;
 
+DROP TABLE IF EXISTS Dim_Date_Staging;
 SELECT * INTO Dim_Date_Staging FROM Dim_Date;
 
+DROP TABLE IF EXISTS Dim_Geography_Staging;
 SELECT * INTO Dim_Geography_Staging FROM Dim_Geography;
 
+DROP TABLE IF EXISTS Dim_Platform_Staging;
 SELECT * INTO Dim_Platform_Staging FROM Dim_Platform;
 
+DROP TABLE IF EXISTS Fact_Marketing_Staging;
 SELECT * INTO Fact_Marketing_Staging FROM Fact_Marketing;
+GO
 
 
--- 2.1 — SELECT INTO / Staging Tables
--- 2.1.3 — Verify Copied Record Counts
--- Task: Compare original and staging table row counts.
--- (We check that every working copy contains the same number of rows as its original.)
-
+-- 2.1.2 Check the copies
+-- Raw and Copy should be the same on every line.
 SELECT 'Dim_Campaign' AS Table_Name,
-       (SELECT COUNT(*) FROM Dim_Campaign) AS Source_Rows,
-       COUNT(*) AS Staging_Rows FROM Dim_Campaign_Staging
+       (SELECT COUNT(*) FROM Dim_Campaign) AS Raw_Rows,
+       (SELECT COUNT(*) FROM Dim_Campaign_Staging) AS Copy_Rows
 UNION ALL
-SELECT 'Dim_CustomerSegment', (SELECT COUNT(*) FROM Dim_CustomerSegment),
-       COUNT(*) FROM Dim_CustomerSegment_Staging
+SELECT 'Dim_CustomerSegment', (SELECT COUNT(*) FROM Dim_CustomerSegment), (SELECT COUNT(*) FROM Dim_CustomerSegment_Staging)
 UNION ALL
-SELECT 'Dim_Date', (SELECT COUNT(*) FROM Dim_Date),
-       COUNT(*) FROM Dim_Date_Staging
+SELECT 'Dim_Date', (SELECT COUNT(*) FROM Dim_Date), (SELECT COUNT(*) FROM Dim_Date_Staging)
 UNION ALL
-SELECT 'Dim_Geography', (SELECT COUNT(*) FROM Dim_Geography),
-       COUNT(*) FROM Dim_Geography_Staging
+SELECT 'Dim_Geography', (SELECT COUNT(*) FROM Dim_Geography), (SELECT COUNT(*) FROM Dim_Geography_Staging)
 UNION ALL
-SELECT 'Dim_Platform', (SELECT COUNT(*) FROM Dim_Platform),
-       COUNT(*) FROM Dim_Platform_Staging
+SELECT 'Dim_Platform', (SELECT COUNT(*) FROM Dim_Platform), (SELECT COUNT(*) FROM Dim_Platform_Staging)
 UNION ALL
-SELECT 'Fact_Marketing', (SELECT COUNT(*) FROM Fact_Marketing),
-       COUNT(*) FROM Fact_Marketing_Staging;
+SELECT 'Fact_Marketing', (SELECT COUNT(*) FROM Fact_Marketing), (SELECT COUNT(*) FROM Fact_Marketing_Staging);
+
+-- FINDING: All six match.
 
 
--- 2.1 — SELECT INTO / Staging Tables
--- 2.1.4 — Preserve Source Integrity
--- Task: Protect our six original tables from cleaning operations.
--- (We clean the copies and leave the originals untouched.)
+-- ------------------------------------------------------------
+-- 2.2 ROW_NUMBER / FIND DUPLICATES
+-- ------------------------------------------------------------
 
--- RULE: Never UPDATE, DELETE, or TRUNCATE raw source tables.
--- All cleaning operations must target the six staging tables.
--- Source and staging row counts were verified in 2.1.3.
+-- 2.2.1 Number the copies of each ID
+-- The first copy gets 1. A second copy would get 2, so anything above 1 is a duplicate.
+WITH Duplicate_Check AS (
+    SELECT Marketing_Performance_ID,
+           ROW_NUMBER() OVER (
+               PARTITION BY Marketing_Performance_ID
+               ORDER BY Marketing_Performance_ID
+           ) AS Row_Num
+    FROM Fact_Marketing_Staging
+)
+SELECT *
+FROM Duplicate_Check
+WHERE Row_Num > 1;
 
-
--- 2.2 — CTE + ROW_NUMBER() / Identify Duplicates
--- 2.2.1 — Identify Expected Unique Identifiers
--- Task: Identify the primary key column for each staging table.
--- (We identify which column should give every row its own unique ID.)
-
-SELECT 'Dim_Campaign_Staging' AS Table_Name, 'Campaign_ID' AS Unique_ID
-UNION ALL
-SELECT 'Dim_CustomerSegment_Staging', 'CustomerSegment_ID'
-UNION ALL
-SELECT 'Dim_Date_Staging', 'Date_ID'
-UNION ALL
-SELECT 'Dim_Geography_Staging', 'Country_ID'
-UNION ALL
-SELECT 'Dim_Platform_Staging', 'Platform_ID'
-UNION ALL
-SELECT 'Fact_Marketing_Staging', 'Marketing_Performance_ID';
-
-
--- 2.2 — CTE + ROW_NUMBER() / Identify Duplicates
--- 2.2.2 — PARTITION BY / Group Repeated Identifiers
--- Task: Group records sharing the same Campaign_ID.
--- (We put records with matching IDs into the same group.count how many campaign_id)
-
-SELECT Campaign_ID,
-       COUNT(*) OVER(PARTITION BY Campaign_ID) AS ID_Count
-FROM Dim_Campaign_Staging
-ORDER BY Campaign_ID;
-
-
-/*
-SELECT Campaign_ID,
-       COUNT(*) OVER() AS Total_Rows
-FROM Dim_Campaign_Staging
-ORDER BY Campaign_ID; */ 
-
-
--- 2.2 — CTE + ROW_NUMBER() / Identify Duplicates
--- 2.2.3 — Assign ROW_NUMBER()
--- Task: Number records within each Campaign_ID group.
--- (We give matching IDs numbers 1, 2, 3 so duplicates are easy to spot.)
-
-SELECT Campaign_ID,
-       ROW_NUMBER() OVER(PARTITION BY Campaign_ID ORDER BY Campaign_ID) AS Row_Num
-FROM Dim_Campaign_Staging;
-
-
-
--- 2.2 — CTE + ROW_NUMBER() / Identify Duplicates
--- 2.2.4 — Identify Duplicate Records Across All Six Tables
--- Task: Count repeated primary keys in every staging table.
--- (We check whether any table has ID numbers used more than once.)
-
-SELECT 'Dim_Campaign' AS Table_Name,
-       COUNT(*) - COUNT(DISTINCT Campaign_ID) AS Duplicate_Count
+-- 2.2.2 Count duplicate IDs in every table
+-- All rows minus the different IDs = the extra copies.
+SELECT 'Dim_Campaign' AS Table_Name, COUNT(*) - COUNT(DISTINCT Campaign_ID) AS Duplicate_IDs
 FROM Dim_Campaign_Staging
 UNION ALL
 SELECT 'Dim_CustomerSegment', COUNT(*) - COUNT(DISTINCT CustomerSegment_ID)
@@ -626,14 +330,13 @@ SELECT 'Dim_Platform', COUNT(*) - COUNT(DISTINCT Platform_ID)
 FROM Dim_Platform_Staging
 UNION ALL
 SELECT 'Fact_Marketing', COUNT(*) - COUNT(DISTINCT Marketing_Performance_ID)
-FROM Fact_Marketing_Staging; 
+FROM Fact_Marketing_Staging;
+
+-- FINDING: No duplicates in any table.
 
 
--- 2.2 — CTE + ROW_NUMBER() / Identify Duplicates
--- 2.2.5 — Investigate Identical or Conflicting Duplicates
--- Task: Check whether repeated Campaign_ID values have different campaign details.
--- (If two rows share an ID, we check whether their other information matches.)
-
+-- 2.2.3 Would the duplicates be exact copies or different records?
+-- If one ID had two different names, it would be a mistake in the ID and not a copy. Never delete those.
 SELECT Campaign_ID,
        COUNT(*) AS Total_Rows,
        COUNT(DISTINCT Campaign_Name) AS Different_Names,
@@ -642,14335 +345,2694 @@ FROM Dim_Campaign_Staging
 GROUP BY Campaign_ID
 HAVING COUNT(*) > 1;
 
+-- FINDING: No rows back, so there's nothing to compare.
 
--- 2.3 — CTE + DELETE / Remove Duplicates
--- 2.3.1 — Create a Duplicate-Identification CTE
--- Task: Find repeated Campaign_ID values.
--- (First number matching IDs, then show only extra copies.)
 
-;WITH Duplicate_Check AS (
-    SELECT Campaign_ID,
-           ROW_NUMBER() OVER(PARTITION BY Campaign_ID ORDER BY Campaign_ID) AS Row_Num
-    FROM Dim_Campaign_Staging
+-- ------------------------------------------------------------
+-- 2.3 DELETE / REMOVE DUPLICATES
+-- ------------------------------------------------------------
+
+-- 2.3.1 Delete extra copies
+-- It removes 0 rows here because there are no duplicates. It stays in case a future file has some.
+WITH Duplicate_Check AS (
+    SELECT Marketing_Performance_ID,
+           ROW_NUMBER() OVER (
+               PARTITION BY Marketing_Performance_ID
+               ORDER BY Marketing_Performance_ID
+           ) AS Row_Num
+    FROM Fact_Marketing_Staging
 )
-SELECT *
-FROM Duplicate_Check
+DELETE FROM Duplicate_Check
 WHERE Row_Num > 1;
 
--- 2.4 — TRIM / UPPER / LOWER / Standardise Text
--- 2.4.1 — Inspect Distinct Text Values
--- Task: Check the different text categories across our five dimension tables.
--- (We look for different spellings, spaces, or names that shouldn't be there.)
 
-SELECT DISTINCT Campaign_Type, Marketing_Channel FROM Dim_Campaign_Staging;
+-- ------------------------------------------------------------
+-- 2.4 REPLACE / TRIM / STANDARDISE TEXT
+-- ------------------------------------------------------------
 
-SELECT DISTINCT Behaviour_Segment, Gender, Age_Group, Segment_Source
-FROM Dim_CustomerSegment_Staging;
-
-SELECT DISTINCT Country, Region, City, Market_Group FROM Dim_Geography_Staging;
-
-SELECT DISTINCT Platform_Name, Device_Type, OS_Family, Store FROM Dim_Platform_Staging;
-
-SELECT DISTINCT Quarter, Day_Name FROM Dim_Date_Staging;
-
-SELECT DISTINCT Ad_Spend_Provenance FROM Fact_Marketing_Staging;
-
-
- -- 2.4 — TRIM / UPPER / LOWER / Standardise Text
--- 2.4.2 — Detect Unnecessary Whitespace
--- Task: Check text columns across all six staging tables for extra spaces.
--- (We subtract the trimmed text size from the original to find unwanted spaces.)
-
-SELECT 'Dim_Campaign' AS Table_Name, COUNT(*) AS Affected_Rows
+-- 2.4.1 Look for a hidden character
+-- '31/12/2026' has 10 characters. LEN says 11, so something invisible is stuck on the end.
+SELECT End_Date,
+       LEN(End_Date) AS Number_Of_Characters,
+       COUNT(*) AS Total_Rows
 FROM Dim_Campaign_Staging
-WHERE DATALENGTH(Campaign_Name) - DATALENGTH(TRIM(Campaign_Name)) > 0
-   OR DATALENGTH(Campaign_Type) - DATALENGTH(TRIM(Campaign_Type)) > 0
-   OR DATALENGTH(Marketing_Channel) - DATALENGTH(TRIM(Marketing_Channel)) > 0
-   OR DATALENGTH(Scenario_ID) - DATALENGTH(TRIM(Scenario_ID)) > 0
+GROUP BY End_Date, LEN(End_Date);
 
-UNION ALL
-SELECT 'Dim_CustomerSegment', COUNT(*)
-FROM Dim_CustomerSegment_Staging
-WHERE DATALENGTH(Behaviour_Segment) - DATALENGTH(TRIM(Behaviour_Segment)) > 0
-   OR DATALENGTH(Gender) - DATALENGTH(TRIM(Gender)) > 0
-   OR DATALENGTH(Age_Group) - DATALENGTH(TRIM(Age_Group)) > 0
-   OR DATALENGTH(Segment_Source) - DATALENGTH(TRIM(Segment_Source)) > 0
+-- FINDING: All 15 end dates have one extra character.
+-- WHAT IT IS: CHAR(13), the invisible mark Windows puts at the end of each line in a file.
+--             It sticks to the last column of a file, so every last column gets cleaned next.
 
-UNION ALL
-SELECT 'Dim_Geography', COUNT(*)
-FROM Dim_Geography_Staging
-WHERE DATALENGTH(Country) - DATALENGTH(TRIM(Country)) > 0
-   OR DATALENGTH(Region) - DATALENGTH(TRIM(Region)) > 0
-   OR DATALENGTH(City) - DATALENGTH(TRIM(City)) > 0
-   OR DATALENGTH(Market_Group) - DATALENGTH(TRIM(Market_Group)) > 0
+-- 2.4.2 Remove it
+-- TRIM only removes spaces, so REPLACE does this job.
+UPDATE Dim_Campaign_Staging        SET End_Date            = REPLACE(End_Date, CHAR(13), '');
+UPDATE Dim_CustomerSegment_Staging SET Segment_Source      = REPLACE(Segment_Source, CHAR(13), '');
+UPDATE Dim_Date_Staging            SET Day_Name            = REPLACE(Day_Name, CHAR(13), '');
+UPDATE Dim_Geography_Staging       SET Market_Group        = REPLACE(Market_Group, CHAR(13), '');
+UPDATE Dim_Platform_Staging        SET Store               = REPLACE(Store, CHAR(13), '');
+UPDATE Fact_Marketing_Staging      SET Ad_Spend_Provenance = REPLACE(Ad_Spend_Provenance, CHAR(13), '');
 
-UNION ALL
-SELECT 'Dim_Platform', COUNT(*)
-FROM Dim_Platform_Staging
-WHERE DATALENGTH(Platform_Name) - DATALENGTH(TRIM(Platform_Name)) > 0
-   OR DATALENGTH(Device_Type) - DATALENGTH(TRIM(Device_Type)) > 0
-   OR DATALENGTH(OS_Family) - DATALENGTH(TRIM(OS_Family)) > 0
-   OR DATALENGTH(Store) - DATALENGTH(TRIM(Store)) > 0
-
-UNION ALL
-SELECT 'Dim_Date', COUNT(*)
-FROM Dim_Date_Staging
-WHERE DATALENGTH(Quarter) - DATALENGTH(TRIM(Quarter)) > 0
-   OR DATALENGTH(Day_Name) - DATALENGTH(TRIM(Day_Name)) > 0
-
-UNION ALL
-SELECT 'Fact_Marketing' AS Table_Name, COUNT(*) AS Affected_Rows
+-- 2.4.3 Look at the different spellings
+-- The square brackets make extra spaces visible.
+SELECT '[' + Ad_Spend_Provenance + ']' AS Text_Value,
+       COUNT(*) AS Total_Rows
 FROM Fact_Marketing_Staging
-WHERE DATALENGTH(Ad_Spend_Provenance) - DATALENGTH(TRIM(Ad_Spend_Provenance)) > 0;
+GROUP BY '[' + Ad_Spend_Provenance + ']';
 
--- > 0 produces TRUE or FALSE for each row.
--- WHERE keeps only rows where the condition is TRUE.
--- COUNT(*) counts those rows, so we see 2,000 instead of TRUE.
+-- FINDING: One sentence is written five ways: different capitals, a dash, and extra spaces.
+--          SQL Server usually shows 4 lines and not 5, because it treats capital and small letters as the same.
 
+-- 2.4.4 Test the fix before using it
+-- UPPER makes everything capitals and TRIM removes the spaces at both ends. Nothing is changed yet.
+SELECT DISTINCT UPPER(TRIM(Ad_Spend_Provenance)) AS After_Upper_And_Trim
+FROM Fact_Marketing_Staging;
 
--- 2.4 — TRIM / UPPER / LOWER / Standardise Text
--- 2.4.3 — Detect Inconsistent Character Casing
--- Task: Check whether Ad_Spend_Provenance contains inconsistent capital letters.
--- (We compare the original names with capitalised versions to spot differences.)
+-- FINDING: Five spellings become two. The dash is still different, so UPPER and TRIM alone aren't enough.
 
-SELECT DISTINCT
-    Ad_Spend_Provenance AS Original_Value,
-    UPPER(TRIM(Ad_Spend_Provenance)) AS Standardised_Value
-FROM Fact_Marketing_Staging
-ORDER BY Original_Value;
-
-
--- The 2,000 comes from the PREVIOUS whitespace-check query.
--- It means 2,000 fact-table rows still contain extra spaces.
--- Your new UPPER(TRIM()) query has not been executed yet.
--- Highlight the new query and press Execute to see its results.
--- No data has been changed or cleaned yet.\
-
-
--- 2.4 — TRIM / UPPER / LOWER / Standardise Text
--- 2.4.4 — Apply Justified Text Corrections
--- Task: Standardise all non-NULL Ad_Spend_Provenance values.
--- (We give the four versions of the same description one clean name.)
-
+-- 2.4.5 Give it one spelling
+-- All five mean the same thing, so they get one clean value.
 UPDATE Fact_Marketing_Staging
 SET Ad_Spend_Provenance = 'Scenario: incremental paid media (simulated)'
 WHERE Ad_Spend_Provenance IS NOT NULL;
 
--- 2.4 — TRIM / UPPER / LOWER / Standardise Text
--- 2.4.5 — Verify Text Consistency
--- Task: Confirm all descriptions are standardised and extra spaces are gone.
--- (We check that every record has the same clean text.)
-
-SELECT Ad_Spend_Provenance, COUNT(*) AS Total_Rows
-FROM Fact_Marketing_Staging
-GROUP BY Ad_Spend_Provenance;
-
-SELECT COUNT(*) AS Remaining_Whitespace
-FROM Fact_Marketing_Staging
-WHERE DATALENGTH(Ad_Spend_Provenance) - DATALENGTH(TRIM(Ad_Spend_Provenance)) > 0;
-
-
-
-
-
--- Step 1: Discover existing values and their frequencies.
-SELECT Ad_Spend_Provenance, COUNT(*) AS Total_Rows
-FROM Fact_Marketing_Staging
-GROUP BY Ad_Spend_Provenance;
-go
-
-SELECT DISTINCT Ad_Spend_Provenance
-FROM Fact_Marketing_Staging;
-
-
-
-
--- ========================================
--- Important note
--- ========================================
-
-/*
-==========================================================
-SQL TEMPLATE — STANDARDISE MULTIPLE TEXT CATEGORIES
-==========================================================
-
-PURPOSE:
-Discover messy text values, identify their correct categories,
-standardise them using CASE WHEN, and verify the results.
-
-EXAMPLE CATEGORIES:
-1. Paid Search
-2. Paid Social
-3. Paid Video
-
-IMPORTANT:
-This is a hypothetical learning template.
-DO NOT execute the UPDATE on our actual Ad_Spend_Provenance data.
-
-WORKFLOW:
-INSPECT → COUNT → STANDARDISE → VERIFY
-*/
-
-
--- ========================================================
--- CODE 1 — SELECT DISTINCT / Inspect Existing Values
--- ========================================================
--- Task: Discover the different text values in the column.
--- (We look at every different name without repeating identical names.)
-
-SELECT DISTINCT Ad_Spend_Provenance
-FROM Fact_Marketing_Staging;
-
-
--- ========================================================
--- CODE 2 — GROUP BY / Count Existing Values
--- ========================================================
--- Task: Count how many records contain each text value.
--- (We find each different name and count how many times it appears.)
-
-SELECT Ad_Spend_Provenance, COUNT(*) AS Total_Rows
-FROM Fact_Marketing_Staging
-GROUP BY Ad_Spend_Provenance;
-
-
--- ========================================================
--- CODE 3 — UPDATE + CASE WHEN / Standardise Categories
--- ========================================================
--- Task: Convert messy category names into three standard names.
--- (We recognise each category and replace it with its correct name.)
-
-/* TEMPLATE ONLY — NOT RUN. These names are not in this column.
-
-UPDATE Fact_Marketing_Staging
-SET Ad_Spend_Provenance =
-    CASE
-        WHEN UPPER(TRIM(Ad_Spend_Provenance)) = 'PAID SEARCH' THEN 'Paid Search'
-        WHEN UPPER(TRIM(Ad_Spend_Provenance)) = 'PAID SOCIAL' THEN 'Paid Social'
-        WHEN UPPER(TRIM(Ad_Spend_Provenance)) = 'PAID VIDEO' THEN 'Paid Video'
-        ELSE Ad_Spend_Provenance
-    END;
-*/
-
-
--- ========================================================
--- CODE 4 — GROUP BY / Verify Standardised Categories
--- ========================================================
--- Task: Check the categories and record counts after cleaning.
--- (We confirm that our messy names have become the correct names.)
-
-SELECT Ad_Spend_Provenance, COUNT(*) AS Total_Rows
-FROM Fact_Marketing_Staging
-GROUP BY Ad_Spend_Provenance;
-
-
-/*
-==========================================================
-11-YEAR-OLD EXPLANATION
-==========================================================
-
-CODE 1 — DISTINCT
-Shows every different text value in the selected column.
-
-CODE 2 — GROUP BY + COUNT
-Shows each different value and how many records contain it.
-We use these results to decide which names need correcting.
-
-CODE 3 — UPDATE + CASE WHEN
-Checks each value against our chosen categories.
-If it matches a condition, SQL replaces it with the clean name.
-ELSE keeps values that do not match our conditions unchanged.
-
-CODE 4 — VERIFY
-Shows the values after cleaning and counts their records.
-We check whether unwanted variations have disappeared.
-
-==========================================================
-IMPORTANT PROFESSIONAL RULES
-==========================================================
-
-1. Never invent category names without inspecting the data.
-2. Define correct names using actual business rules.
-3. Inspect records before updating them.
-4. Preserve the original raw table.
-5. Investigate unmatched values instead of assuming they are valid.
-6. Always verify the results after UPDATE.
-
-==========================================================
-MEMORY FORMULA
-==========================================================
-
-DISTINCT → GROUP BY + COUNT → CASE WHEN + UPDATE → VERIFY
-
-DISCOVER → UNDERSTAND → CORRECT → CHECK
-
-NOTE:
-For a shorter professional pipeline, CODE 1 is optional
-because CODE 2 already displays every distinct value
-alongside its count.
-
-KEEP: CODE 2, CODE 3, CODE 4.
-OPTIONAL: CODE 1.
-==========================================================
-*/
-
-
-
-
--- 2.5 — CTE + CASE + UPDATE / Correct Invalid Values
--- 2.5.1 — Define Valid Conditions
--- Task: Establish business rules before checking for invalid data.
--- (We decide what correct values look like before searching for mistakes.)
-
-/*
-VALIDATION RULES — MIDNIGHT ARCADE
-
-1. PRIMARY KEY
-   Marketing_Performance_ID → Positive, non-NULL, unique.
-
-2. FOREIGN KEYS
-   Date_ID, Campaign_ID, Country_ID,
-   Platform_ID, CustomerSegment_ID
-   → Positive, non-NULL, matching dimension records.
-
-3. MARKETING ACTIVITY
-   Impressions              → >= 0
-   Clicks                   → >= 0
-   Installs                 → >= 0
-   Attributed_Registrations → >= 0
-   Waitlist_Signups         → >= 0
-
-4. FINANCIAL METRICS
-   Ad_Spend             → Numeric and >= 0
-   Cost_Per_Click       → Non-negative when defined.
-   Cost_Per_Install     → Non-negative when defined.
-   Cost_Per_Acquisition → Non-negative when defined.
-
-5. CROSS-COLUMN VALIDATION
-   CPC → Check against Ad_Spend and Clicks.
-   CPI → Check against Ad_Spend and Installs.
-   CPA → Check against Ad_Spend and Registrations.
-   Zero denominators require special handling.
-
-6. CLASSIFICATION
-   VALID   → Passes the defined business rules.
-   REVIEW  → Suspicious or missing information.
-   INVALID → Confirmed violation of a business rule.
-
-MEMORY RULE:
-DEFINE RULES → DETECT ERRORS → INVESTIGATE → CORRECT → VERIFY
-
-NOTE:
-These are our initial validation rules.
-Additional checks will depend on the actual data and business definitions.
-No data is modified in this subtask.
-okay we have some selected columns here , 1 line asnwer why not ALL COLUMNS?
-
-Because 2.5 focuses on numeric values and IDs; all remaining columns will be checked 
-separately for text, dates, data types, NULLs, and business rules.
-
-*/
-
-
--- NEXT: 2.5.2 — Detect Invalid Values.
--- 2.5 — CTE + CASE + UPDATE / Correct Invalid Values
--- 2.5.2 — Detect Invalid Values
--- Task: Count negative marketing and financial values in the fact table.
--- (We check several columns together to find numbers that should never be negative.)
-
-SELECT
-    SUM(CASE WHEN Impressions < 0 THEN 1 ELSE 0 END) AS Invalid_Impressions,
-    SUM(CASE WHEN Clicks < 0 THEN 1 ELSE 0 END) AS Invalid_Clicks,
-    SUM(CASE WHEN Installs < 0 THEN 1 ELSE 0 END) AS Invalid_Installs,
-    SUM(CASE WHEN Attributed_Registrations < 0 THEN 1 ELSE 0 END) AS Invalid_Registrations,
-    SUM(CASE WHEN Waitlist_Signups < 0 THEN 1 ELSE 0 END) AS Invalid_Waitlist,
-    SUM(CASE WHEN TRY_CAST(Ad_Spend AS DECIMAL(18,4)) < 0 THEN 1 ELSE 0 END) AS Invalid_Ad_Spend,
-    SUM(CASE WHEN TRY_CAST(Cost_Per_Click AS DECIMAL(18,4)) < 0 THEN 1 ELSE 0 END) AS Invalid_CPC,
-    SUM(CASE WHEN TRY_CAST(Cost_Per_Install AS DECIMAL(18,4)) < 0 THEN 1 ELSE 0 END) AS Invalid_CPI,
-    SUM(CASE WHEN TRY_CAST(Cost_Per_Acquisition AS DECIMAL(18,4)) < 0 THEN 1 ELSE 0 END) AS Invalid_CPA
-FROM Fact_Marketing_Staging;
-
--- 2.5 — CTE + CASE + UPDATE / Correct Invalid Values
--- 2.5.3 — Cross-Check Related Fields
--- Task: Find suspicious relationships between marketing metrics.
--- (We check whether the numbers make sense when compared with each other.)
-
-SELECT
-    SUM(CASE WHEN Clicks > Impressions THEN 1 ELSE 0 END) AS Clicks_Exceed_Impressions,
-    SUM(CASE WHEN Installs > Clicks THEN 1 ELSE 0 END) AS Installs_Exceed_Clicks,
-    SUM(CASE WHEN Attributed_Registrations > Installs THEN 1 ELSE 0 END) AS Registrations_Exceed_Installs
-FROM Fact_Marketing_Staging;
-
-
--- 2.5 — CTE + CASE + UPDATE / Correct Invalid Values
--- 2.5.4 — Isolate Questionable Records
--- Task: Display marketing records that violate our metric relationships.
--- (We separate suspicious rows so we can inspect them individually.)
-
- With invalid_records AS (
- Select Marketing_Performance_ID, Impressions, Clicks,
-           Installs, Attributed_Registrations
-FROM Fact_Marketing_Staging
-   WHERE Clicks > Impressions
-       OR Installs > Clicks
-       OR Attributed_Registrations > Installs
-)
-Select * 
-FROM invalid_records;
--- 2.5 — CTE + CASE + UPDATE / Correct Invalid Values
--- 2.5.5 — Apply Justified Updates
--- Task: Correct confirmed invalid marketing values when necessary.
--- (We fix bad numbers only after checking that they really are mistakes.)
-
-/*
-PRACTICE TEMPLATE — DO NOT EXECUTE
-No invalid records were found in 2.5.2 or 2.5.3.
-This example shows how an UPDATE would work if correction were justified.
-
-UPDATE Fact_Marketing_Staging
-SET Clicks = 0
-WHERE Clicks < 0;
-
-WARNING:
-Setting negative clicks to zero is only an example.
-In a real project, investigate the correct value before updating it.
-
-PROFESSIONAL RULE:
-No confirmed problem = No UPDATE required.
-
-STATUS: SKIP EXECUTION.
-*/
-
-
--- 2.5 — CTE + CASE + UPDATE / Correct Invalid Values
--- 2.5.6 — Verify Corrected Records
--- Task: Confirm no invalid marketing relationships remain.
--- (We check again to make sure our numbers follow the rules.)
-
-SELECT
-    SUM(CASE WHEN Clicks > Impressions THEN 1 ELSE 0 END) AS Invalid_Clicks,
-    SUM(CASE WHEN Installs > Clicks THEN 1 ELSE 0 END) AS Invalid_Installs,
-    SUM(CASE WHEN Attributed_Registrations > Installs THEN 1 ELSE 0 END) AS Invalid_Registrations
-FROM  Fact_Marketing_Staging;
-
-
-
-
-
---Kernel 2.6 = Identify incorrect data types → Test → Clean → Convert → Verify.
-
-
--- 2.6 — TRY_CAST / TRY_CONVERT / Correct Data Types
--- 2.6.1 — Inspect Existing Data Types
--- Task: Check the current data types of all six staging tables.
--- (We find out which columns store text, numbers, and dates.)
-
-Select TABLE_NAME, COLUMN_NAME ,DATA_TYPE
-FROM INFORMATION_SCHEMA.COLUMNS
-WHERE TABLE_NAME IN ( 'Dim_Campaign_Staging', 'Dim_CustomerSegment_Staging',
-    'Dim_Date_Staging', 'Dim_Geography_Staging',
-    'Dim_Platform_Staging', 'Fact_Marketing_Staging' )
-ORDER BY TABLE_NAME,ordinal_position;     
-
-
---
-
-
--- 2.6 — TRY_CAST / TRY_CONVERT / Correct Data Types
--- 2.6.2 — Identify Intended Data Types
--- Task: Document the correct data types for our marketing columns.
--- (We decide which columns should hold numbers, dates, or text.)
-
-/*
-COLUMN GROUP                  CURRENT TYPE      INTENDED TYPE
-
-Primary / Foreign Keys        VARCHAR(50)       INT
-Impressions                   INT               INT
-Clicks                        INT               INT
-Installs                      INT               INT
-Attributed_Registrations      INT               INT
-Waitlist_Signups              INT               INT
-
-Ad_Spend                      VARCHAR(50)       DECIMAL(18,4)
-Cost_Per_Click                VARCHAR(50)       DECIMAL(18,4)
-Cost_Per_Install              VARCHAR(50)       DECIMAL(18,4)
-Cost_Per_Acquisition          VARCHAR(50)       DECIMAL(18,4)
-
-Dim_Campaign.Start_Date       VARCHAR(50)       DATE
-Dim_Campaign.End_Date         VARCHAR(50)       DATE
-Dim_Date.Full_Date            VARCHAR(50)       DATE
-
-Names / Categories            NVARCHAR          NVARCHAR
-Ad_Spend_Provenance           NVARCHAR(100)     NVARCHAR(100)
-
-IMPORTANT:
-1. These are intended types, not completed conversions.
-2. Validate conversion success before changing any column.
-3. Preserve NULLs when they represent genuinely undefined values.
-4. Original raw tables remain untouched.
-
-STATUS: DOCUMENTATION ONLY — NO EXECUTABLE SQL REQUIRED.
-*/
-
-
--- 2.6 — TRY_CAST / TRY_CONVERT / Correct Data Types
--- 2.6.3 — Verify Existing INT Columns
--- Task: Confirm five columns already use INT.
--- (Check that SQL stores these values as whole numbers.)
-
-SELECT COLUMN_NAME, DATA_TYPE
-FROM INFORMATION_SCHEMA.COLUMNS
-WHERE TABLE_NAME = 'Fact_Marketing_Staging'
-AND COLUMN_NAME IN (
-    'Impressions',
-    'Clicks',
-    'Installs',
-    'Attributed_Registrations',
-    'Waitlist_Signups'
-)
-ORDER BY ORDINAL_POSITION;
-
--- 2.6 — TRY_CAST / TRY_CONVERT / Correct Data Types
--- 2.6.3 — Detect Conversion Failures
--- Task: Count failed numeric and date conversions.
--- (Find values SQL cannot turn into numbers or dates.)
-
-SELECT
-    SUM(CASE
-        WHEN TRY_CAST(Ad_Spend AS DECIMAL(18,4)) IS NULL
-        AND Ad_Spend IS NOT NULL
-        THEN 1 ELSE 0 END) AS Failed_Ad_Spend,
-
-    SUM(CASE
-        WHEN TRY_CAST(Cost_Per_Click AS DECIMAL(18,4)) IS NULL
-        AND Cost_Per_Click IS NOT NULL
-        THEN 1 ELSE 0 END) AS Failed_CPC,
-
-    SUM(CASE
-        WHEN TRY_CAST(Cost_Per_Install AS DECIMAL(18,4)) IS NULL
-        AND Cost_Per_Install IS NOT NULL
-        THEN 1 ELSE 0 END) AS Failed_CPI,
-
-    SUM(CASE
-        WHEN TRY_CAST(Cost_Per_Acquisition AS DECIMAL(18,4)) IS NULL
-        AND Cost_Per_Acquisition IS NOT NULL
-        THEN 1 ELSE 0 END) AS Failed_CPA
-FROM Fact_Marketing_Staging;
-
-
-SELECT
-    SUM(CASE
-        WHEN TRY_CONVERT(DATE, Full_Date, 103) IS NULL
-        AND Full_Date IS NOT NULL
-        THEN 1 ELSE 0 END) AS Failed_Full_Date
-FROM Dim_Date_Staging;
-
-
-SELECT
-    SUM(CASE
-        WHEN TRY_CONVERT(DATE, Start_Date, 103) IS NULL
-        AND Start_Date IS NOT NULL
-        THEN 1 ELSE 0 END) AS Failed_Start_Date,
-
-    SUM(CASE
-        WHEN TRY_CONVERT(DATE, End_Date, 103) IS NULL
-        AND End_Date IS NOT NULL
-        THEN 1 ELSE 0 END) AS Failed_End_Date
-FROM Dim_Campaign_Staging;
-
--- 2.6 — TRY_CAST / TRY_CONVERT / Correct Data Types
--- 2.6.4 — Investigate Conversion Failures
--- Task: Inspect values that failed conversion.
--- (We look at the messy values to understand the problem.)
---o its the same code as 2.6.3 but this time we are just choosing 
---the top 10 from each tabel
-SELECT DISTINCT TOP 10 Ad_Spend
-FROM Fact_Marketing_Staging
-WHERE TRY_CAST(Ad_Spend AS DECIMAL(18,4)) IS NULL
-  AND Ad_Spend IS NOT NULL;
-
-SELECT DISTINCT TOP 10 Cost_Per_Click
-FROM Fact_Marketing_Staging
-WHERE TRY_CAST(Cost_Per_Click AS DECIMAL(18,4)) IS NULL
-  AND Cost_Per_Click IS NOT NULL;
-
-SELECT DISTINCT TOP 10 Cost_Per_Install
-FROM Fact_Marketing_Staging
-WHERE TRY_CAST(Cost_Per_Install AS DECIMAL(18,4)) IS NULL
-  AND Cost_Per_Install IS NOT NULL;
-
-SELECT DISTINCT TOP 10 Cost_Per_Acquisition
-FROM Fact_Marketing_Staging
-WHERE TRY_CAST(Cost_Per_Acquisition AS DECIMAL(18,4)) IS NULL
-  AND Cost_Per_Acquisition IS NOT NULL;
-
-SELECT DISTINCT End_Date
+-- 2.4.6 Check the text that the reports use
+-- DATALENGTH counts spaces at the end too. LEN ignores them. Every count should be 0.
+SELECT 'Campaign' AS Table_Name, COUNT(*) AS Rows_With_Extra_Spaces
 FROM Dim_Campaign_Staging
-WHERE TRY_CONVERT(DATE, End_Date, 103) IS NULL
-  AND End_Date IS NOT NULL;
-  
-  -- 2.6.4 — Investigate Conversion Failures
--- Task: Identify why financial values and dates failed conversion.
+WHERE DATALENGTH(Campaign_Name) <> DATALENGTH(TRIM(Campaign_Name))
+   OR DATALENGTH(Campaign_Type) <> DATALENGTH(TRIM(Campaign_Type))
+   OR DATALENGTH(Marketing_Channel) <> DATALENGTH(TRIM(Marketing_Channel))
+UNION ALL
+SELECT 'Segment', COUNT(*)
+FROM Dim_CustomerSegment_Staging
+WHERE DATALENGTH(Behaviour_Segment) <> DATALENGTH(TRIM(Behaviour_Segment))
+   OR DATALENGTH(Gender) <> DATALENGTH(TRIM(Gender))
+   OR DATALENGTH(Age_Group) <> DATALENGTH(TRIM(Age_Group))
+UNION ALL
+SELECT 'Geography', COUNT(*)
+FROM Dim_Geography_Staging
+WHERE DATALENGTH(City) <> DATALENGTH(TRIM(City))
+   OR DATALENGTH(Region) <> DATALENGTH(TRIM(Region))
+UNION ALL
+SELECT 'Platform', COUNT(*)
+FROM Dim_Platform_Staging
+WHERE DATALENGTH(Platform_Name) <> DATALENGTH(TRIM(Platform_Name))
+UNION ALL
+SELECT 'Marketing', COUNT(*)
+FROM Fact_Marketing_Staging
+WHERE DATALENGTH(Ad_Spend_Provenance) <> DATALENGTH(TRIM(Ad_Spend_Provenance));
 
--- FINDING 1: FINANCIAL COLUMNS
--- Some values contain '$', such as '$0.64'.
--- SQL cannot directly convert these into DECIMAL.
--- Solution: Remove currency symbols before conversion.
-
--- FINDING 2: END_DATE
--- Five distinct date values failed conversion.
--- Solution: Investigate their format before converting.
-
--- NEXT: 2.6.5 — Clean Values Before Conversion.
-
-
- -- 2.6 — TRY_CAST / TRY_CONVERT / Correct Data Types
--- 2.6.5 — Clean Values Before Conversion
--- Task: Remove currency formatting from four financial columns.
--- (We remove $ and AUD so SQL can read the numbers.)
-
-UPDATE Fact_Marketing_Staging
-SET
-    Ad_Spend = TRIM(REPLACE(REPLACE(
-        Ad_Spend, '$', ''), 'AUD', '')),
-
-    Cost_Per_Click = TRIM(REPLACE(REPLACE(
-        Cost_Per_Click, '$', ''), 'AUD', '')),
-
-    Cost_Per_Install = TRIM(REPLACE(REPLACE(
-        Cost_Per_Install, '$', ''), 'AUD', '')),
-
-    Cost_Per_Acquisition = TRIM(REPLACE(REPLACE(
-        Cost_Per_Acquisition, '$', ''), 'AUD', ''));
+-- FINDING: All 0. The text is clean.
 
 
--- 2.6 — TRY_CAST / TRY_CONVERT / Correct Data Types
--- 2.6.6 — Verify Cleaned Values
--- Task: Recheck financial conversion failures after cleaning.
--- (Confirm every non-NULL value can become a number.)
+-- ------------------------------------------------------------
+-- 2.5 CASE / FIND IMPOSSIBLE VALUES
+-- ------------------------------------------------------------
 
+-- THE RULES (decide what "right" looks like before looking for "wrong"):
+-- 1. Every record has its own ID, and its five lookup IDs all exist.
+-- 2. Views, clicks, installs, sign-ups and costs are 0 or more.
+-- 3. Clicks can't be more than views, installs more than clicks, or sign-ups more than installs.
+-- 4. A cost per click, install or sign-up is empty when there were none of them.
+
+-- 2.5.1 Check the funnel makes sense
+-- You can't have more clicks than views, more installs than clicks, or more sign-ups than installs.
 SELECT
-    SUM(CASE
-        WHEN TRY_CAST(Ad_Spend AS DECIMAL(18,4)) IS NULL
-        AND Ad_Spend IS NOT NULL
-        THEN 1 ELSE 0 END) AS Failed_Ad_Spend,
-
-    SUM(CASE
-        WHEN TRY_CAST(Cost_Per_Click AS DECIMAL(18,4)) IS NULL
-        AND Cost_Per_Click IS NOT NULL
-        THEN 1 ELSE 0 END) AS Failed_CPC,
-
-    SUM(CASE
-        WHEN TRY_CAST(Cost_Per_Install AS DECIMAL(18,4)) IS NULL
-        AND Cost_Per_Install IS NOT NULL
-        THEN 1 ELSE 0 END) AS Failed_CPI,
-
-    SUM(CASE
-        WHEN TRY_CAST(Cost_Per_Acquisition AS DECIMAL(18,4)) IS NULL
-        AND Cost_Per_Acquisition IS NOT NULL
-        THEN 1 ELSE 0 END) AS Failed_CPA
+    SUM(CASE WHEN Impressions < 0 OR Clicks < 0 OR Installs < 0
+               OR Attributed_Registrations < 0 OR Waitlist_Signups < 0
+             THEN 1 ELSE 0 END) AS Negative_Values,
+    SUM(CASE WHEN Clicks > Impressions THEN 1 ELSE 0 END) AS More_Clicks_Than_Views,
+    SUM(CASE WHEN Installs > Clicks THEN 1 ELSE 0 END) AS More_Installs_Than_Clicks,
+    SUM(CASE WHEN Attributed_Registrations > Installs THEN 1 ELSE 0 END) AS More_Signups_Than_Installs
 FROM Fact_Marketing_Staging;
 
+-- 2.5.2 Show the bad rows
+-- A count says how many. This shows which ones, so you can look at each one.
+SELECT Marketing_Performance_ID, Impressions, Clicks, Installs, Attributed_Registrations
+FROM Fact_Marketing_Staging
+WHERE Clicks > Impressions
+   OR Installs > Clicks
+   OR Attributed_Registrations > Installs;
+
+-- FINDING: All 0, so nothing is changed. Never "fix" a number without proof that it's wrong.
 
 
--- 2.6 — TRY_CAST / TRY_CONVERT / Correct Data Types
--- 2.6.7 — Convert Four Financial Columns to DECIMAL
--- Task: Permanently change financial columns to DECIMAL.
--- (Turn the cleaned text numbers into real numbers.)
+-- ------------------------------------------------------------
+-- 2.6 TRY_CAST / TRY_CONVERT / FIX DATA TYPES
+-- ------------------------------------------------------------
 
-ALTER TABLE Fact_Marketing_Staging
-ALTER COLUMN Ad_Spend DECIMAL(18,4) NULL;
+-- 2.6.1 Count the costs that can't become numbers
+-- TRY_CAST tries to change the type. If it can't, it gives NULL instead of stopping the query.
+SELECT
+    SUM(CASE WHEN Ad_Spend IS NOT NULL
+              AND TRY_CAST(Ad_Spend AS DECIMAL(18,4)) IS NULL THEN 1 ELSE 0 END) AS Failed_Ad_Spend,
+    SUM(CASE WHEN Cost_Per_Click IS NOT NULL
+              AND TRY_CAST(Cost_Per_Click AS DECIMAL(18,4)) IS NULL THEN 1 ELSE 0 END) AS Failed_CPC,
+    SUM(CASE WHEN Cost_Per_Install IS NOT NULL
+              AND TRY_CAST(Cost_Per_Install AS DECIMAL(18,4)) IS NULL THEN 1 ELSE 0 END) AS Failed_CPI,
+    SUM(CASE WHEN Cost_Per_Acquisition IS NOT NULL
+              AND TRY_CAST(Cost_Per_Acquisition AS DECIMAL(18,4)) IS NULL THEN 1 ELSE 0 END) AS Failed_CPA
+FROM Fact_Marketing_Staging;
 
-ALTER TABLE Fact_Marketing_Staging
-ALTER COLUMN Cost_Per_Click DECIMAL(18,4) NULL;
+-- FINDING: 6,000 ad spend, 5,615 cost per click, 2,655 cost per install and 2,215 cost per sign-up values fail.
 
-ALTER TABLE Fact_Marketing_Staging
-ALTER COLUMN Cost_Per_Install DECIMAL(18,4) NULL;
+-- 2.6.2 Look at the ones that fail
+-- See the problem before fixing it.
+SELECT DISTINCT TOP 5 Ad_Spend
+FROM Fact_Marketing_Staging
+WHERE Ad_Spend IS NOT NULL
+  AND TRY_CAST(Ad_Spend AS DECIMAL(18,4)) IS NULL;
 
-ALTER TABLE Fact_Marketing_Staging
-ALTER COLUMN Cost_Per_Acquisition DECIMAL(18,4) NULL;
+SELECT DISTINCT TOP 5 Cost_Per_Click
+FROM Fact_Marketing_Staging
+WHERE Cost_Per_Click IS NOT NULL
+  AND TRY_CAST(Cost_Per_Click AS DECIMAL(18,4)) IS NULL;
+
+SELECT DISTINCT TOP 5 Cost_Per_Install
+FROM Fact_Marketing_Staging
+WHERE Cost_Per_Install IS NOT NULL
+  AND TRY_CAST(Cost_Per_Install AS DECIMAL(18,4)) IS NULL;
+
+SELECT DISTINCT TOP 5 Cost_Per_Acquisition
+FROM Fact_Marketing_Staging
+WHERE Cost_Per_Acquisition IS NOT NULL
+  AND TRY_CAST(Cost_Per_Acquisition AS DECIMAL(18,4)) IS NULL;
+
+-- FINDING: They have '$' or 'AUD' next to the number, before it or after it.
+
+-- 2.6.3 Remove '$' and 'AUD'
+-- Everything is already in Australian dollars, so only the symbols go. The amounts don't change.
+UPDATE Fact_Marketing_Staging
+SET Ad_Spend             = TRIM(REPLACE(REPLACE(Ad_Spend, '$', ''), 'AUD', '')),
+    Cost_Per_Click       = TRIM(REPLACE(REPLACE(Cost_Per_Click, '$', ''), 'AUD', '')),
+    Cost_Per_Install     = TRIM(REPLACE(REPLACE(Cost_Per_Install, '$', ''), 'AUD', '')),
+    Cost_Per_Acquisition = TRIM(REPLACE(REPLACE(Cost_Per_Acquisition, '$', ''), 'AUD', ''));
+
+-- 2.6.4 Check again
+-- Only go on if all four are 0.
+SELECT
+    SUM(CASE WHEN Ad_Spend IS NOT NULL
+              AND TRY_CAST(Ad_Spend AS DECIMAL(18,4)) IS NULL THEN 1 ELSE 0 END) AS Failed_Ad_Spend,
+    SUM(CASE WHEN Cost_Per_Click IS NOT NULL
+              AND TRY_CAST(Cost_Per_Click AS DECIMAL(18,4)) IS NULL THEN 1 ELSE 0 END) AS Failed_CPC,
+    SUM(CASE WHEN Cost_Per_Install IS NOT NULL
+              AND TRY_CAST(Cost_Per_Install AS DECIMAL(18,4)) IS NULL THEN 1 ELSE 0 END) AS Failed_CPI,
+    SUM(CASE WHEN Cost_Per_Acquisition IS NOT NULL
+              AND TRY_CAST(Cost_Per_Acquisition AS DECIMAL(18,4)) IS NULL THEN 1 ELSE 0 END) AS Failed_CPA
+FROM Fact_Marketing_Staging;
+
+-- FINDING: All 0. Every cost can now become a number.
+
+-- 2.6.5 Turn the costs into real numbers
+-- DECIMAL keeps exact cents. This is safe because the check above came back as 0.
+ALTER TABLE Fact_Marketing_Staging ALTER COLUMN Ad_Spend DECIMAL(18,4) NULL;
+ALTER TABLE Fact_Marketing_Staging ALTER COLUMN Cost_Per_Click DECIMAL(18,4) NULL;
+ALTER TABLE Fact_Marketing_Staging ALTER COLUMN Cost_Per_Install DECIMAL(18,4) NULL;
+ALTER TABLE Fact_Marketing_Staging ALTER COLUMN Cost_Per_Acquisition DECIMAL(18,4) NULL;
 GO
--- (New batch, so SQL Server sees the new data types.)
 
-
--- 2.6 — TRY_CAST / TRY_CONVERT / Correct Data Types
--- 2.6.8 — Verify Financial Data Types
--- Task: Confirm all four columns are DECIMAL.
--- (Check that SQL saved our new data types.)
-
-SELECT COLUMN_NAME, DATA_TYPE,
-       NUMERIC_PRECISION, NUMERIC_SCALE
-FROM INFORMATION_SCHEMA.COLUMNS
-WHERE TABLE_NAME = 'Fact_Marketing_Staging'
-AND COLUMN_NAME IN (
-    'Ad_Spend',
-    'Cost_Per_Click',
-    'Cost_Per_Install',
-    'Cost_Per_Acquisition'
-
-);
-
-
-
--- 2.6 — TRY_CAST / TRY_CONVERT / Correct Data Types
--- 2.6.9 — Investigate End_Date Conversion Failures
--- Task: Examine dates that failed conversion.
--- (Find out why these dates cannot become SQL dates.)
-
-SELECT End_Date, COUNT(*) AS Failure_Count
+-- 2.6.6 Count the dates that can't be read
+-- 103 means day/month/year, the Australian order. TRY_CONVERT gives NULL for a bad date instead of stopping.
+SELECT 'Start_Date' AS Date_Column, COUNT(*) AS Failed_Dates
 FROM Dim_Campaign_Staging
-WHERE TRY_CONVERT(DATE, End_Date, 103) IS NULL
-  AND End_Date IS NOT NULL
-GROUP BY End_Date
-ORDER BY Failure_Count DESC;
-
-
--- 2.6.9 — Investigate End_Date Conversion Failures
--- STATUS: COMPLETE — 15 failed rows, 5 distinct values.
-
--- MY DISCOVERY:
--- TRY_CONVERT(DATE, End_Date, 103) failed for 15 rows.
--- GROUP BY revealed 5 different End_Date values.
--- DISTINCT values represent groups of repeated failures.
-
--- VERIFIED RESULTS:
--- 31/12/2026 = 11 failures
--- 30/06/2026 =  1 failure
--- 30/09/2026 =  1 failure
--- 30/11/2026 =  1 failure
--- 31/10/2026 =  1 failure
--- TOTAL      = 15 failures
-
--- WHAT HAPPENED:
--- SQL attempted to convert End_Date into DATE using style 103.
--- All 15 values returned NULL during TRY_CONVERT.
--- The original values were NOT NULL.
--- Therefore, SQL counted them as conversion failures.
-
--- IMPORTANT DISCOVERY:
--- All 5 distinct values appear to be valid DD/MM/YYYY dates.
--- Style 103 is designed to interpret DD/MM/YYYY dates.
--- Therefore, we cannot yet conclude these dates are invalid.
--- Hidden characters or formatting issues may be responsible.
-
--- CONCLUSION:
--- 2.6.9 identified WHICH dates failed conversion.
--- It has NOT identified WHY the conversions failed.
---failed trycovert hence cant become sql dates
--- KEEP:
--- Preserve the investigation and verified failure counts.
-
--- NEXT:
--- 2.6.10 — Investigate the underlying conversion problem.
--- Inspect the actual values before making corrections.
--- DO NOT UPDATE or ALTER the date columns yet.
-
-
-/*
-Imagine each character takes 1 byte in a simple VARCHAR example.
-Text	    LEN (characters)	DATALENGTH (bytes)
-'Apple'     	5	                    5
-'Apple '	    5	                    6   
-' Apple '	    6	                    7
-'31/12/2026 '	10	                    11
-
-Key distinction:
-- LEN → Counts characters, excluding trailing spaces.
-- DATALENGTH → Counts bytes, including trailing spaces. */
-
-
-SELECT DISTINCT
-    End_Date,
-    LEN(End_Date) AS Character_Count,
-    DATALENGTH(End_Date) AS Byte_Count,
-    '[' + End_Date + ']' AS Visible_Date,
-    TRY_CONVERT(DATE, TRIM(End_Date), 103)
-        AS Trimmed_Conversion
+WHERE Start_Date IS NOT NULL AND TRY_CONVERT(DATE, Start_Date, 103) IS NULL
+UNION ALL
+SELECT 'End_Date', COUNT(*)
 FROM Dim_Campaign_Staging
-WHERE TRY_CONVERT(DATE, End_Date, 103) IS NULL
-  AND End_Date IS NOT NULL;
+WHERE End_Date IS NOT NULL AND TRY_CONVERT(DATE, End_Date, 103) IS NULL
+UNION ALL
+SELECT 'Full_Date', COUNT(*)
+FROM Dim_Date_Staging
+WHERE Full_Date IS NOT NULL AND TRY_CONVERT(DATE, Full_Date, 103) IS NULL;
 
+-- FINDING: All 0. Before 2.4.2 removed the hidden character, all 15 end dates failed this check.
 
-  
--- 2.6 — TRY_CAST / TRY_CONVERT / Correct Data Types
--- 2.6.11 — Identify Hidden Date Characters
--- Task: Identify the extra character in End_Date.
--- (Find the invisible character causing the problem.)
-
-SELECT DISTINCT
-    End_Date,
-    LEN(End_Date) AS Character_Count,
-    ASCII(RIGHT(End_Date, 1)) AS Last_Character_Code,
-    ASCII(LEFT(End_Date, 1)) AS First_Character_Code
-FROM Dim_Campaign_Staging
-WHERE TRY_CONVERT(DATE, End_Date, 103) IS NULL
-  AND End_Date IS NOT NULL;
-
-
-  
--- 2.6 — TRY_CAST / TRY_CONVERT / Correct Data Types
--- 2.6.12 — Remove Hidden Characters from End_Date
--- Task: Remove carriage returns from affected dates.
--- (Delete the invisible character blocking conversion.)
-
+-- 2.6.7 Turn them into real dates
+-- First rewrite them as year-month-day (style 23), which SQL Server can't mix up. Then change the type.
 UPDATE Dim_Campaign_Staging
-SET End_Date = REPLACE(End_Date, CHAR(13), '')
-WHERE CHARINDEX(CHAR(13), End_Date) > 0;
-
-
--- 2.6 — TRY_CAST / TRY_CONVERT / Correct Data Types
--- 2.6.13 — Verify End_Date Cleaning
--- Task: Check remaining characters and date failures.
--- (Make sure the hidden characters are gone.)
-
-SELECT
-    SUM(CASE
-        WHEN CHARINDEX(CHAR(13), End_Date) > 0
-        THEN 1 ELSE 0 END) AS Remaining_Characters,
-
-    SUM(CASE
-        WHEN TRY_CONVERT(DATE, End_Date, 103) IS NULL
-        AND End_Date IS NOT NULL
-        THEN 1 ELSE 0 END) AS Failed_End_Date
-FROM Dim_Campaign_Staging;
-
-
--- 2.6 — TRY_CAST / TRY_CONVERT / Correct Data Types
--- 2.6.13b — Remove the Same Hidden Character From the Other Tables
--- Task: Clean CHAR(13) from the last text column of four more tables.
--- (The CSV leaves it on the last column of every row, not only End_Date.)
--- TRIM() only removes spaces, so the 2.4 checks could not see it.
--- It also hid trailing spaces in 2.4.2: 4,000 rows had extra spaces, not 2,000.
--- Ad_Spend_Provenance is already clean because 2.4.4 replaced the whole value.
-
-UPDATE Dim_CustomerSegment_Staging
-SET Segment_Source = REPLACE(Segment_Source, CHAR(13), '')
-WHERE CHARINDEX(CHAR(13), Segment_Source) > 0;
+SET Start_Date = CONVERT(VARCHAR(10), TRY_CONVERT(DATE, Start_Date, 103), 23),
+    End_Date   = CONVERT(VARCHAR(10), TRY_CONVERT(DATE, End_Date, 103), 23);
 
 UPDATE Dim_Date_Staging
-SET Day_Name = REPLACE(Day_Name, CHAR(13), '')
-WHERE CHARINDEX(CHAR(13), Day_Name) > 0;
+SET Full_Date = CONVERT(VARCHAR(10), TRY_CONVERT(DATE, Full_Date, 103), 23);
 
-UPDATE Dim_Geography_Staging
-SET Market_Group = REPLACE(Market_Group, CHAR(13), '')
-WHERE CHARINDEX(CHAR(13), Market_Group) > 0;
-
-UPDATE Dim_Platform_Staging
-SET Store = REPLACE(Store, CHAR(13), '')
-WHERE CHARINDEX(CHAR(13), Store) > 0;
-
--- Check: every count should be 0.
-SELECT 'Dim_CustomerSegment' AS Table_Name, COUNT(*) AS Remaining_Characters
-FROM Dim_CustomerSegment_Staging WHERE CHARINDEX(CHAR(13), Segment_Source) > 0
-UNION ALL
-SELECT 'Dim_Date', COUNT(*)
-FROM Dim_Date_Staging WHERE CHARINDEX(CHAR(13), Day_Name) > 0
-UNION ALL
-SELECT 'Dim_Geography', COUNT(*)
-FROM Dim_Geography_Staging WHERE CHARINDEX(CHAR(13), Market_Group) > 0
-UNION ALL
-SELECT 'Dim_Platform', COUNT(*)
-FROM Dim_Platform_Staging WHERE CHARINDEX(CHAR(13), Store) > 0
-UNION ALL
-SELECT 'Fact_Marketing', COUNT(*)
-FROM Fact_Marketing_Staging WHERE CHARINDEX(CHAR(13), Ad_Spend_Provenance) > 0;
-
-
--- 2.6 — TRY_CAST / TRY_CONVERT / Correct Data Types
--- 2.6.14 — Verify All Three Date Columns
--- Task: Confirm dates are ready for conversion.
--- (Check all three date columns before changing types.)
-
-SELECT
-    SUM(CASE
-        WHEN TRY_CONVERT(DATE, Start_Date, 103) IS NULL
-        AND Start_Date IS NOT NULL
-        THEN 1 ELSE 0 END) AS Failed_Start_Date,
-
-    SUM(CASE
-        WHEN TRY_CONVERT(DATE, End_Date, 103) IS NULL
-        AND End_Date IS NOT NULL
-        THEN 1 ELSE 0 END) AS Failed_End_Date
-FROM Dim_Campaign_Staging;
-
-SELECT
-    SUM(CASE
-        WHEN TRY_CONVERT(DATE, Full_Date, 103) IS NULL
-        AND Full_Date IS NOT NULL
-        THEN 1 ELSE 0 END) AS Failed_Full_Date
-FROM Dim_Date_Staging;
-
-
--- 2.6 — TRY_CAST / TRY_CONVERT / Correct Data Types
--- 2.6.15 — Convert Three Date Columns to DATE
--- Task: Permanently correct the date data types.
--- (Turn cleaned date text into real SQL dates.)
-
-SET DATEFORMAT dmy;
-
-ALTER TABLE Dim_Campaign_Staging
-ALTER COLUMN Start_Date DATE NULL;
-
-ALTER TABLE Dim_Campaign_Staging
-ALTER COLUMN End_Date DATE NULL;
-
-ALTER TABLE Dim_Date_Staging
-ALTER COLUMN Full_Date DATE NULL;
+ALTER TABLE Dim_Campaign_Staging ALTER COLUMN Start_Date DATE NULL;
+ALTER TABLE Dim_Campaign_Staging ALTER COLUMN End_Date DATE NULL;
+ALTER TABLE Dim_Date_Staging ALTER COLUMN Full_Date DATE NULL;
 GO
--- (New batch, so SQL Server sees the new data types.)
 
-
-
-
--- 2.6 — TRY_CAST / TRY_CONVERT / Correct Data Types
--- 2.6.16 — Verify Converted Date Columns
--- Task: Confirm date types and inspect stored dates.
--- (Make sure SQL now stores real calendar dates.)
-
-SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE
-FROM INFORMATION_SCHEMA.COLUMNS
-WHERE (TABLE_NAME = 'Dim_Campaign_Staging'
-       AND COLUMN_NAME IN ('Start_Date', 'End_Date'))
-   OR (TABLE_NAME = 'Dim_Date_Staging'
-       AND COLUMN_NAME = 'Full_Date')
-ORDER BY TABLE_NAME, ORDINAL_POSITION;
-
-SELECT TOP 10 Start_Date, End_Date
-FROM Dim_Campaign_Staging;
-
-SELECT TOP 10 Full_Date
-FROM Dim_Date_Staging;
-
-
-
--- 2.6 — TRY_CAST / TRY_CONVERT / Correct Data Types
--- 2.6.17 — Inspect Primary and Foreign Key Data Types
--- Task: Check identifier column data types.
--- (See how SQL currently stores our table IDs.)
-
-SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE
-FROM INFORMATION_SCHEMA.COLUMNS
-WHERE TABLE_NAME IN (
-    'Dim_Campaign_Staging',
-    'Dim_CustomerSegment_Staging',
-    'Dim_Date_Staging',
-    'Dim_Geography_Staging',
-    'Dim_Platform_Staging',
-    'Fact_Marketing_Staging'
-)
-AND COLUMN_NAME LIKE '%ID'
-ORDER BY TABLE_NAME, ORDINAL_POSITION;
-
--- 2.6 — TRY_CAST / TRY_CONVERT / Correct Data Types
--- 2.6.18 — Inspect Identifier Values
--- Task: Examine IDs across all six staging tables.
--- (Check whether our IDs contain numbers or text.)
-
-SELECT TOP 5 Campaign_ID, Scenario_ID
-FROM Dim_Campaign_Staging;
-
-SELECT TOP 5 CustomerSegment_ID
-FROM Dim_CustomerSegment_Staging;
-
-SELECT TOP 5 Date_ID
-FROM Dim_Date_Staging;
-
-SELECT TOP 5 Country_ID
-FROM Dim_Geography_Staging;
-
-SELECT TOP 5 Platform_ID
-FROM Dim_Platform_Staging;
-
-SELECT TOP 5
-    Marketing_Performance_ID, Date_ID,
-    Campaign_ID, Country_ID,
-    Platform_ID, CustomerSegment_ID
+-- 2.6.8 Check the IDs before changing them
+-- An ID like '007' would become 7 as a number. Every count should be 0.
+SELECT
+    SUM(CASE WHEN Marketing_Performance_ID LIKE '0%' THEN 1 ELSE 0 END) AS Record_Zeros,
+    SUM(CASE WHEN Date_ID LIKE '0%' THEN 1 ELSE 0 END) AS Date_Zeros,
+    SUM(CASE WHEN Campaign_ID LIKE '0%' THEN 1 ELSE 0 END) AS Campaign_Zeros,
+    SUM(CASE WHEN Country_ID LIKE '0%' THEN 1 ELSE 0 END) AS City_Zeros,
+    SUM(CASE WHEN Platform_ID LIKE '0%' THEN 1 ELSE 0 END) AS Platform_Zeros,
+    SUM(CASE WHEN CustomerSegment_ID LIKE '0%' THEN 1 ELSE 0 END) AS Segment_Zeros
 FROM Fact_Marketing_Staging;
 
--- 2.6 — TRY_CAST / TRY_CONVERT / Correct Data Types
--- 2.6.19 — Detect ID Conversion Failures
--- Task: Test 11 ID columns for INT conversion.
--- (Find IDs that SQL cannot turn into whole numbers.)
+-- FINDING: All 0, so nothing is lost by turning them into numbers.
 
-SELECT
-    SUM(CASE
-        WHEN TRY_CAST(Campaign_ID AS INT) IS NULL
-        AND Campaign_ID IS NOT NULL
-        THEN 1 ELSE 0 END) AS Failed_Campaign_ID,
-
-    SUM(CASE
-        WHEN TRY_CAST(Scenario_ID AS INT) IS NULL
-        AND Scenario_ID IS NOT NULL
-        THEN 1 ELSE 0 END) AS Failed_Scenario_ID
-FROM Dim_Campaign_Staging;
-
-SELECT
-    SUM(CASE
-        WHEN TRY_CAST(CustomerSegment_ID AS INT) IS NULL
-        AND CustomerSegment_ID IS NOT NULL
-        THEN 1 ELSE 0 END) AS Failed_Segment_ID
-FROM Dim_CustomerSegment_Staging;
-
-SELECT
-    SUM(CASE
-        WHEN TRY_CAST(Date_ID AS INT) IS NULL
-        AND Date_ID IS NOT NULL
-        THEN 1 ELSE 0 END) AS Failed_Date_ID
-FROM Dim_Date_Staging;
-
-SELECT
-    SUM(CASE
-        WHEN TRY_CAST(Country_ID AS INT) IS NULL
-        AND Country_ID IS NOT NULL
-        THEN 1 ELSE 0 END) AS Failed_Country_ID
-FROM Dim_Geography_Staging;
-
-SELECT
-    SUM(CASE
-        WHEN TRY_CAST(Platform_ID AS INT) IS NULL
-        AND Platform_ID IS NOT NULL
-        THEN 1 ELSE 0 END) AS Failed_Platform_ID
-FROM Dim_Platform_Staging;
-
-SELECT
-    SUM(CASE
-        WHEN TRY_CAST(Marketing_Performance_ID AS INT) IS NULL
-        AND Marketing_Performance_ID IS NOT NULL
-        THEN 1 ELSE 0 END) AS Failed_Performance_ID,
-
-    SUM(CASE
-        WHEN TRY_CAST(Date_ID AS INT) IS NULL
-        AND Date_ID IS NOT NULL
-        THEN 1 ELSE 0 END) AS Failed_Date_ID,
-
-    SUM(CASE
-        WHEN TRY_CAST(Campaign_ID AS INT) IS NULL
-        AND Campaign_ID IS NOT NULL
-        THEN 1 ELSE 0 END) AS Failed_Campaign_ID,
-
-    SUM(CASE
-        WHEN TRY_CAST(Country_ID AS INT) IS NULL
-        AND Country_ID IS NOT NULL
-        THEN 1 ELSE 0 END) AS Failed_Country_ID,
-
-    SUM(CASE
-        WHEN TRY_CAST(Platform_ID AS INT) IS NULL
-        AND Platform_ID IS NOT NULL
-        THEN 1 ELSE 0 END) AS Failed_Platform_ID,
-
-    SUM(CASE
-        WHEN TRY_CAST(CustomerSegment_ID AS INT) IS NULL
-        AND CustomerSegment_ID IS NOT NULL
-        THEN 1 ELSE 0 END) AS Failed_Segment_ID
-FROM Fact_Marketing_Staging;
-
-
-
-
--- 2.6 — TRY_CAST / TRY_CONVERT / Correct Data Types
--- 2.6.20 — Check Identifier Formatting
--- Task: Find IDs with leading zeros.
--- (Make sure conversion won't remove important zeros.)
-
-SELECT 'Campaign_ID' AS ID_Column,
-       COUNT(*) AS Leading_Zero_Count
+-- 2.6.9 Check that every ID can become a number
+-- Tests all 11 ID columns before anything is changed. Every count should be 0.
+SELECT 'Dim_Campaign' AS Table_Name, 'Campaign_ID' AS ID_Column, COUNT(*) AS Failed_IDs
 FROM Dim_Campaign_Staging
-WHERE Campaign_ID LIKE '0%'
-
+WHERE Campaign_ID IS NOT NULL AND TRY_CAST(Campaign_ID AS INT) IS NULL
 UNION ALL
-
-SELECT 'CustomerSegment_ID', COUNT(*)
+SELECT 'Dim_CustomerSegment', 'CustomerSegment_ID', COUNT(*)
 FROM Dim_CustomerSegment_Staging
-WHERE CustomerSegment_ID LIKE '0%'
-
+WHERE CustomerSegment_ID IS NOT NULL AND TRY_CAST(CustomerSegment_ID AS INT) IS NULL
 UNION ALL
-
-SELECT 'Date_ID', COUNT(*)
+SELECT 'Dim_Date', 'Date_ID', COUNT(*)
 FROM Dim_Date_Staging
-WHERE Date_ID LIKE '0%'
-
+WHERE Date_ID IS NOT NULL AND TRY_CAST(Date_ID AS INT) IS NULL
 UNION ALL
-
-SELECT 'Country_ID', COUNT(*)
+SELECT 'Dim_Geography', 'Country_ID', COUNT(*)
 FROM Dim_Geography_Staging
-WHERE Country_ID LIKE '0%'
-
+WHERE Country_ID IS NOT NULL AND TRY_CAST(Country_ID AS INT) IS NULL
 UNION ALL
-
-SELECT 'Platform_ID', COUNT(*)
+SELECT 'Dim_Platform', 'Platform_ID', COUNT(*)
 FROM Dim_Platform_Staging
-WHERE Platform_ID LIKE '0%'
-
+WHERE Platform_ID IS NOT NULL AND TRY_CAST(Platform_ID AS INT) IS NULL
 UNION ALL
-
-SELECT 'Marketing_Performance_ID', COUNT(*)
+SELECT 'Fact_Marketing', 'Marketing_Performance_ID', COUNT(*)
 FROM Fact_Marketing_Staging
-WHERE Marketing_Performance_ID LIKE '0%';
+WHERE Marketing_Performance_ID IS NOT NULL AND TRY_CAST(Marketing_Performance_ID AS INT) IS NULL
+UNION ALL
+SELECT 'Fact_Marketing', 'Date_ID', COUNT(*)
+FROM Fact_Marketing_Staging
+WHERE Date_ID IS NOT NULL AND TRY_CAST(Date_ID AS INT) IS NULL
+UNION ALL
+SELECT 'Fact_Marketing', 'Campaign_ID', COUNT(*)
+FROM Fact_Marketing_Staging
+WHERE Campaign_ID IS NOT NULL AND TRY_CAST(Campaign_ID AS INT) IS NULL
+UNION ALL
+SELECT 'Fact_Marketing', 'Country_ID', COUNT(*)
+FROM Fact_Marketing_Staging
+WHERE Country_ID IS NOT NULL AND TRY_CAST(Country_ID AS INT) IS NULL
+UNION ALL
+SELECT 'Fact_Marketing', 'Platform_ID', COUNT(*)
+FROM Fact_Marketing_Staging
+WHERE Platform_ID IS NOT NULL AND TRY_CAST(Platform_ID AS INT) IS NULL
+UNION ALL
+SELECT 'Fact_Marketing', 'CustomerSegment_ID', COUNT(*)
+FROM Fact_Marketing_Staging
+WHERE CustomerSegment_ID IS NOT NULL AND TRY_CAST(CustomerSegment_ID AS INT) IS NULL;
 
+-- FINDING: All 11 are 0.
 
-
-
--- 2.6 — TRY_CAST / TRY_CONVERT / Correct Data Types
--- 2.6.21 — Check Foreign Key Formatting
--- Task: Find foreign keys with leading zeros.
--- (Check that our linking IDs have no extra zeros.)
-
-SELECT
-    SUM(CASE WHEN Date_ID LIKE '0%'
-        THEN 1 ELSE 0 END) AS Date_ID_Zeros,
-
-    SUM(CASE WHEN Campaign_ID LIKE '0%'
-        THEN 1 ELSE 0 END) AS Campaign_ID_Zeros,
-
-    SUM(CASE WHEN Country_ID LIKE '0%'
-        THEN 1 ELSE 0 END) AS Country_ID_Zeros,
-
-    SUM(CASE WHEN Platform_ID LIKE '0%'
-        THEN 1 ELSE 0 END) AS Platform_ID_Zeros,
-
-    SUM(CASE WHEN CustomerSegment_ID LIKE '0%'
-        THEN 1 ELSE 0 END) AS Segment_ID_Zeros
-FROM Fact_Marketing_Staging;
-
-
-
--- 2.6 — TRY_CAST / TRY_CONVERT / Correct Data Types
--- 2.6.22 — Verify Campaign ID Relationships
--- Task: Find Campaign_ID values without matching campaigns.
--- (Check that every campaign link points to a real campaign.)
-
-SELECT COUNT(*) AS Orphan_Campaign_IDs
-FROM Fact_Marketing_Staging AS f
-LEFT JOIN Dim_Campaign_Staging AS c
-    ON f.Campaign_ID = c.Campaign_ID
-WHERE c.Campaign_ID IS NULL
-  AND f.Campaign_ID IS NOT NULL;
-
-
-
-  
--- 2.6 — TRY_CAST / TRY_CONVERT / Correct Data Types
--- 2.6.23 — Verify Remaining Foreign Key Relationships
--- Task: Find unmatched IDs in four dimensions.
--- (Check that every linking ID has a matching record.)
-
-SELECT
-    SUM(CASE WHEN d.Date_ID IS NULL
-        AND f.Date_ID IS NOT NULL
-        THEN 1 ELSE 0 END) AS Orphan_Date_IDs,
-
-    SUM(CASE WHEN g.Country_ID IS NULL
-        AND f.Country_ID IS NOT NULL
-        THEN 1 ELSE 0 END) AS Orphan_Country_IDs,
-
-    SUM(CASE WHEN p.Platform_ID IS NULL
-        AND f.Platform_ID IS NOT NULL
-        THEN 1 ELSE 0 END) AS Orphan_Platform_IDs,
-
-    SUM(CASE WHEN s.CustomerSegment_ID IS NULL
-        AND f.CustomerSegment_ID IS NOT NULL
-        THEN 1 ELSE 0 END) AS Orphan_Segment_IDs
-
-FROM Fact_Marketing_Staging AS f
-LEFT JOIN Dim_Date_Staging AS d
-    ON f.Date_ID = d.Date_ID
-LEFT JOIN Dim_Geography_Staging AS g
-    ON f.Country_ID = g.Country_ID
-LEFT JOIN Dim_Platform_Staging AS p
-    ON f.Platform_ID = p.Platform_ID
-LEFT JOIN Dim_CustomerSegment_Staging AS s
-    ON f.CustomerSegment_ID = s.CustomerSegment_ID;
-
-
---This code ensures all four foreign keys in our marketing table match 
---existing records in their dimension tables,
---preventing broken relationships and inaccurate analysis. ⚔️
-
-
-
--- 2.6 — TRY_CAST / TRY_CONVERT / Correct Data Types
--- 2.6.24 — Convert Dimension IDs to INT
--- Task: Change five dimension IDs to integers.
--- (Store numeric IDs as whole numbers instead of text.)
-
-ALTER TABLE Dim_Campaign_Staging
-ALTER COLUMN Campaign_ID INT NULL;
-
-ALTER TABLE Dim_CustomerSegment_Staging
-ALTER COLUMN CustomerSegment_ID INT NULL;
-
-ALTER TABLE Dim_Date_Staging
-ALTER COLUMN Date_ID INT NULL;
-
-ALTER TABLE Dim_Geography_Staging
-ALTER COLUMN Country_ID INT NULL;
-
-ALTER TABLE Dim_Platform_Staging
-ALTER COLUMN Platform_ID INT NULL;
+-- 2.6.10 Turn the IDs into whole numbers
+-- Both sides of a join should have the same type.
+ALTER TABLE Dim_Campaign_Staging ALTER COLUMN Campaign_ID INT NULL;
+ALTER TABLE Dim_CustomerSegment_Staging ALTER COLUMN CustomerSegment_ID INT NULL;
+ALTER TABLE Dim_Date_Staging ALTER COLUMN Date_ID INT NULL;
+ALTER TABLE Dim_Geography_Staging ALTER COLUMN Country_ID INT NULL;
+ALTER TABLE Dim_Platform_Staging ALTER COLUMN Platform_ID INT NULL;
+ALTER TABLE Fact_Marketing_Staging ALTER COLUMN Marketing_Performance_ID INT NULL;
+ALTER TABLE Fact_Marketing_Staging ALTER COLUMN Date_ID INT NULL;
+ALTER TABLE Fact_Marketing_Staging ALTER COLUMN Campaign_ID INT NULL;
+ALTER TABLE Fact_Marketing_Staging ALTER COLUMN Country_ID INT NULL;
+ALTER TABLE Fact_Marketing_Staging ALTER COLUMN Platform_ID INT NULL;
+ALTER TABLE Fact_Marketing_Staging ALTER COLUMN CustomerSegment_ID INT NULL;
 GO
--- (New batch, so SQL Server sees the new data types.)
 
-
-
--- 2.6 — TRY_CAST / TRY_CONVERT / Correct Data Types
--- 2.6.25 — Verify Converted Dimension IDs
--- Task: Confirm five dimension IDs are now INT.
--- (Check that SQL saved our new ID data types.)
-
-SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE
-FROM INFORMATION_SCHEMA.COLUMNS
-WHERE
-    (TABLE_NAME = 'Dim_Campaign_Staging'
-     AND COLUMN_NAME = 'Campaign_ID')
- OR (TABLE_NAME = 'Dim_CustomerSegment_Staging'
-     AND COLUMN_NAME = 'CustomerSegment_ID')
- OR (TABLE_NAME = 'Dim_Date_Staging'
-     AND COLUMN_NAME = 'Date_ID')
- OR (TABLE_NAME = 'Dim_Geography_Staging'
-     AND COLUMN_NAME = 'Country_ID')
- OR (TABLE_NAME = 'Dim_Platform_Staging'
-     AND COLUMN_NAME = 'Platform_ID')
-ORDER BY TABLE_NAME;
-
-
-
--- 2.6 — TRY_CAST / TRY_CONVERT / Correct Data Types
--- 2.6.26 — Convert Fact Table IDs to INT
--- Task: Change six fact-table IDs to integers.
--- (Store our numeric IDs as whole numbers.)
-
-ALTER TABLE Fact_Marketing_Staging
-ALTER COLUMN Marketing_Performance_ID INT NULL;
-
-ALTER TABLE Fact_Marketing_Staging
-ALTER COLUMN Date_ID INT NULL;
-
-ALTER TABLE Fact_Marketing_Staging
-ALTER COLUMN Campaign_ID INT NULL;
-
-ALTER TABLE Fact_Marketing_Staging
-ALTER COLUMN Country_ID INT NULL;
-
-ALTER TABLE Fact_Marketing_Staging
-ALTER COLUMN Platform_ID INT NULL;
-
-ALTER TABLE Fact_Marketing_Staging
-ALTER COLUMN CustomerSegment_ID INT NULL;
-GO
--- (New batch, so SQL Server sees the new data types.)
-
-
-
--- 2.6 — TRY_CAST / TRY_CONVERT / Correct Data Types
--- 2.6.27 — Verify Converted Fact Table IDs
--- Task: Confirm six fact-table IDs are now INT.
--- (Check that SQL saved our new ID data types.)
-
-SELECT COLUMN_NAME, DATA_TYPE
-FROM INFORMATION_SCHEMA.COLUMNS
-WHERE TABLE_NAME = 'Fact_Marketing_Staging'
-AND COLUMN_NAME IN (
-    'Marketing_Performance_ID',
-    'Date_ID',
-    'Campaign_ID',
-    'Country_ID',
-    'Platform_ID',
-    'CustomerSegment_ID'
+-- 2.6.11 Check every type in one list
+-- Should_Be is what we wanted. Data_Type is what SQL Server saved. All 18 changed columns should say PASS.
+WITH Type_Check AS (
+    SELECT
+        TABLE_NAME,
+        COLUMN_NAME,
+        DATA_TYPE,
+        CASE
+            WHEN COLUMN_NAME IN ('Ad_Spend', 'Cost_Per_Click', 'Cost_Per_Install', 'Cost_Per_Acquisition') THEN 'decimal'
+            WHEN COLUMN_NAME IN ('Start_Date', 'End_Date', 'Full_Date') THEN 'date'
+            WHEN COLUMN_NAME IN ('Marketing_Performance_ID', 'Date_ID', 'Campaign_ID', 'Country_ID',
+                                 'Platform_ID', 'CustomerSegment_ID') THEN 'int'
+        END AS Should_Be
+    FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_NAME IN ('Dim_Campaign_Staging', 'Dim_CustomerSegment_Staging', 'Dim_Date_Staging',
+                         'Dim_Geography_Staging', 'Dim_Platform_Staging', 'Fact_Marketing_Staging')
 )
-ORDER BY ORDINAL_POSITION;
-
-
-
--- 2.6 — TRY_CAST / TRY_CONVERT / Correct Data Types
--- 2.6.28 — Final Consolidated Data-Type Audit
--- Task: Verify column types across all six tables.
--- (Check that every column has the right data type.)
-
-SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE
-FROM INFORMATION_SCHEMA.COLUMNS
-WHERE TABLE_NAME IN (
-    'Dim_Campaign_Staging',
-    'Dim_CustomerSegment_Staging',
-    'Dim_Date_Staging',
-    'Dim_Geography_Staging',
-    'Dim_Platform_Staging',
-    'Fact_Marketing_Staging'
-)
-ORDER BY TABLE_NAME, ORDINAL_POSITION;
-
-
-
--- 2.7 — IS NULL / Identify Missing Values
--- 2.7.1 — Count NULL Values: Dim_Campaign
--- Task: Count missing values in each campaign column.
--- (Find out how many values are missing.)
-
 SELECT
-    COUNT(*) - COUNT(Campaign_ID) AS NULL_Campaign_ID,
-    COUNT(*) - COUNT(Campaign_Name) AS NULL_Campaign_Name,
-    COUNT(*) - COUNT(Campaign_Type) AS NULL_Campaign_Type,
-    COUNT(*) - COUNT(Marketing_Channel) AS NULL_Channel,
-    COUNT(*) - COUNT(Scenario_ID) AS NULL_Scenario_ID,
-    COUNT(*) - COUNT(Start_Date) AS NULL_Start_Date,
-    COUNT(*) - COUNT(End_Date) AS NULL_End_Date
-FROM Dim_Campaign_Staging;
+    TABLE_NAME,
+    COLUMN_NAME,
+    DATA_TYPE,
+    Should_Be,
+    CASE
+        WHEN Should_Be IS NULL THEN 'Not Changed'
+        WHEN DATA_TYPE = Should_Be THEN 'PASS'
+        ELSE 'FAIL'
+    END AS Result
+FROM Type_Check
+ORDER BY Result, TABLE_NAME, COLUMN_NAME;
 
+-- 2.6.12 Use the new dates
+-- DATEDIFF counts the days between two dates, so we can see how long each campaign ran.
+SELECT Campaign_Name,
+       Start_Date,
+       End_Date,
+       DATEDIFF(day, Start_Date, End_Date) + 1 AS Days_Running
+FROM Dim_Campaign_Staging
+ORDER BY Days_Running DESC;
 
+-- FINDING: Five campaigns run all year. The shortest one runs 91 days.
 
--- 2.7 — IS NULL / Identify Missing Values
--- 2.7.2 — Count NULL Values: Dim_CustomerSegment
--- Task: Check missing values in customer segments.
--- (Count empty SQL NULL values in each column.)
-
+-- 2.6.13 Look for negative costs
+-- This couldn't be checked properly while the costs were still text.
 SELECT
-    COUNT(*) - COUNT(CustomerSegment_ID) AS NULL_Segment_ID,
-    COUNT(*) - COUNT(Behaviour_Segment) AS NULL_Behaviour,
-    COUNT(*) - COUNT(Gender) AS NULL_Gender,
-    COUNT(*) - COUNT(Age_Group) AS NULL_Age_Group,
-    COUNT(*) - COUNT(Segment_Source) AS NULL_Source
-FROM Dim_CustomerSegment_Staging;
-
-
-
--- 2.7 — IS NULL / Identify Missing Values
--- 2.7.3 — Count NULL Values: Dim_Date
--- Task: Count missing values in all date columns.
--- (Check if any calendar information is missing.)
-
-SELECT
-    COUNT(*) - COUNT(Date_ID) AS NULL_Date_ID,
-    COUNT(*) - COUNT(Full_Date) AS NULL_Full_Date,
-    COUNT(*) - COUNT(Year) AS NULL_Year,
-    COUNT(*) - COUNT(Quarter) AS NULL_Quarter,
-    COUNT(*) - COUNT(Month) AS NULL_Month,
-    COUNT(*) - COUNT(Day) AS NULL_Day,
-    COUNT(*) - COUNT(Day_Name) AS NULL_Day_Name
-FROM Dim_Date_Staging;
-
-
-
-
--- 2.7 — IS NULL / Identify Missing Values
--- 2.7.4 — Count NULL Values: Dim_Geography
--- Task: Count missing values in geography columns.
--- (Check if any location information is missing.)
-
-SELECT
-    COUNT(*) - COUNT(Country_ID) AS NULL_Country_ID,
-    COUNT(*) - COUNT(Country) AS NULL_Country,
-    COUNT(*) - COUNT(Region) AS NULL_Region,
-    COUNT(*) - COUNT(City) AS NULL_City,
-    COUNT(*) - COUNT(Market_Group) AS NULL_Market_Group
-FROM Dim_Geography_Staging;
-
-
--- 2.7 — IS NULL / Identify Missing Values
--- 2.7.5 — Count NULL Values: Dim_Platform
--- Task: Count missing values in platform columns.
--- (Check whether any platform information is missing.)
-
-SELECT
-    COUNT(*) - COUNT(Platform_ID) AS NULL_Platform_ID,
-    COUNT(*) - COUNT(Platform_Name) AS NULL_Platform_Name,
-    COUNT(*) - COUNT(Device_Type) AS NULL_Device_Type,
-    COUNT(*) - COUNT(OS_Family) AS NULL_OS_Family,
-    COUNT(*) - COUNT(Store) AS NULL_Store
-FROM Dim_Platform_Staging;
-
-
--- 2.7 — IS NULL / Identify Missing Values
--- 2.7.6 — Count NULL Values: Fact_Marketing
--- Task: Count NULLs across all 16 fact columns.
--- (Find missing marketing and financial values.)
-
-SELECT
-    COUNT(*) - COUNT(Marketing_Performance_ID)
-        AS NULL_Performance_ID,
-    COUNT(*) - COUNT(Date_ID) AS NULL_Date_ID,
-    COUNT(*) - COUNT(Campaign_ID) AS NULL_Campaign_ID,
-    COUNT(*) - COUNT(Country_ID) AS NULL_Country_ID,
-    COUNT(*) - COUNT(Platform_ID) AS NULL_Platform_ID,
-    COUNT(*) - COUNT(CustomerSegment_ID)
-        AS NULL_Segment_ID,
-    COUNT(*) - COUNT(Impressions) AS NULL_Impressions,
-    COUNT(*) - COUNT(Clicks) AS NULL_Clicks,
-    COUNT(*) - COUNT(Installs) AS NULL_Installs,
-    COUNT(*) - COUNT(Attributed_Registrations)
-        AS NULL_Registrations,
-    COUNT(*) - COUNT(Waitlist_Signups)
-        AS NULL_Waitlist,
-    COUNT(*) - COUNT(Cost_Per_Click) AS NULL_CPC,
-    COUNT(*) - COUNT(Cost_Per_Install) AS NULL_CPI,
-    COUNT(*) - COUNT(Cost_Per_Acquisition) AS NULL_CPA,
-    COUNT(*) - COUNT(Ad_Spend) AS NULL_Ad_Spend,
-    COUNT(*) - COUNT(Ad_Spend_Provenance)
-        AS NULL_Provenance
+    SUM(CASE WHEN Ad_Spend < 0 THEN 1 ELSE 0 END) AS Negative_Ad_Spend,
+    SUM(CASE WHEN Cost_Per_Click < 0 THEN 1 ELSE 0 END) AS Negative_CPC,
+    SUM(CASE WHEN Cost_Per_Install < 0 THEN 1 ELSE 0 END) AS Negative_CPI,
+    SUM(CASE WHEN Cost_Per_Acquisition < 0 THEN 1 ELSE 0 END) AS Negative_CPA
 FROM Fact_Marketing_Staging;
 
+-- FINDING: All 0.
 
 
+-- ------------------------------------------------------------
+-- 2.7 IS NULL / MISSING VALUES
+-- ------------------------------------------------------------
 
--- 2.7 — IS NULL / Identify Missing Values
--- 2.7.7 — Investigate Missing Financial Costs
--- Task: Check why CPC, CPI and CPA are NULL.
--- (See if missing costs relate to zero conversions.)
-
+-- 2.7.1 Count the missing values
+-- COUNT(*) counts every row. COUNT(column) skips NULLs. The difference is what's missing.
 SELECT
-    SUM(CASE WHEN Cost_Per_Click IS NULL
-        AND Clicks = 0
-        THEN 1 ELSE 0 END) AS NULL_CPC_Zero_Clicks,
-
-    SUM(CASE WHEN Cost_Per_Click IS NULL
-        AND Clicks > 0
-        THEN 1 ELSE 0 END) AS NULL_CPC_With_Clicks,
-
-    SUM(CASE WHEN Cost_Per_Install IS NULL
-        AND Installs = 0
-        THEN 1 ELSE 0 END) AS NULL_CPI_Zero_Installs,
-
-    SUM(CASE WHEN Cost_Per_Install IS NULL
-        AND Installs > 0
-        THEN 1 ELSE 0 END) AS NULL_CPI_With_Installs,
-
-    SUM(CASE WHEN Cost_Per_Acquisition IS NULL
-        AND Attributed_Registrations = 0
-        THEN 1 ELSE 0 END) AS NULL_CPA_Zero_Registrations,
-
-    SUM(CASE WHEN Cost_Per_Acquisition IS NULL
-        AND Attributed_Registrations > 0
-        THEN 1 ELSE 0 END) AS NULL_CPA_With_Registrations
+    COUNT(*) - COUNT(Marketing_Performance_ID) AS Missing_Record_ID,
+    COUNT(*) - COUNT(Date_ID)                  AS Missing_Date,
+    COUNT(*) - COUNT(Campaign_ID)              AS Missing_Campaign,
+    COUNT(*) - COUNT(Country_ID)               AS Missing_City,
+    COUNT(*) - COUNT(Platform_ID)              AS Missing_Platform,
+    COUNT(*) - COUNT(CustomerSegment_ID)       AS Missing_Segment,
+    COUNT(*) - COUNT(Impressions)              AS Missing_Impressions,
+    COUNT(*) - COUNT(Clicks)                   AS Missing_Clicks,
+    COUNT(*) - COUNT(Installs)                 AS Missing_Installs,
+    COUNT(*) - COUNT(Attributed_Registrations) AS Missing_Registrations,
+    COUNT(*) - COUNT(Waitlist_Signups)         AS Missing_Waitlist,
+    COUNT(*) - COUNT(Ad_Spend)                 AS Missing_Ad_Spend,
+    COUNT(*) - COUNT(Ad_Spend_Provenance)      AS Missing_Provenance,
+    COUNT(*) - COUNT(Cost_Per_Click)           AS Missing_CPC,
+    COUNT(*) - COUNT(Cost_Per_Install)         AS Missing_CPI,
+    COUNT(*) - COUNT(Cost_Per_Acquisition)     AS Missing_CPA
 FROM Fact_Marketing_Staging;
 
+-- FINDING: Only the three cost columns have gaps: 604 cost per click, 5,489 cost per install, 6,343 cost per sign-up.
 
--- 2.7 — IS NULL / Identify Missing Values
--- 2.7.8 — Check Blank Text Values
--- Task: Find empty or space-only text values.
--- (Check whether text looks filled but is actually blank.)
-
+-- 2.7.2 Find out why the costs are missing
+-- If there were no clicks, there's no cost per click. That's correct, not an error.
 SELECT
-    'Dim_Campaign' AS Table_Name,
-    SUM(CASE WHEN TRIM(Campaign_Name) = ''
-        THEN 1 ELSE 0 END) AS Blank_Count
-FROM Dim_Campaign_Staging
-
-UNION ALL
-
-SELECT 'Dim_CustomerSegment',
-    SUM(CASE WHEN TRIM(Behaviour_Segment) = ''
-        THEN 1 ELSE 0 END)
-FROM Dim_CustomerSegment_Staging
-
-UNION ALL
-
-SELECT 'Dim_Date',
-    SUM(CASE WHEN TRIM(Day_Name) = ''
-        THEN 1 ELSE 0 END)
-FROM Dim_Date_Staging
-
-UNION ALL
-
-SELECT 'Dim_Geography',
-    SUM(CASE WHEN TRIM(City) = ''
-        THEN 1 ELSE 0 END)
-FROM Dim_Geography_Staging
-
-UNION ALL
-
-SELECT 'Dim_Platform',
-    SUM(CASE WHEN TRIM(Platform_Name) = ''
-        THEN 1 ELSE 0 END)
-FROM Dim_Platform_Staging
-
-UNION ALL
-
-SELECT 'Fact_Marketing',
-    SUM(CASE WHEN TRIM(Ad_Spend_Provenance) = ''
-        THEN 1 ELSE 0 END)
+    SUM(CASE WHEN Cost_Per_Click IS NULL AND Clicks = 0 THEN 1 ELSE 0 END)   AS CPC_Missing_No_Clicks,
+    SUM(CASE WHEN Cost_Per_Click IS NULL AND Clicks > 0 THEN 1 ELSE 0 END)   AS CPC_Missing_Problem,
+    SUM(CASE WHEN Cost_Per_Install IS NULL AND Installs = 0 THEN 1 ELSE 0 END) AS CPI_Missing_No_Installs,
+    SUM(CASE WHEN Cost_Per_Install IS NULL AND Installs > 0 THEN 1 ELSE 0 END) AS CPI_Missing_Problem,
+    SUM(CASE WHEN Cost_Per_Acquisition IS NULL AND Attributed_Registrations = 0 THEN 1 ELSE 0 END) AS CPA_Missing_No_Signups,
+    SUM(CASE WHEN Cost_Per_Acquisition IS NULL AND Attributed_Registrations > 0 THEN 1 ELSE 0 END) AS CPA_Missing_Problem
 FROM Fact_Marketing_Staging;
 
+-- FINDING: The three Problem columns are 0. Every missing cost has a good reason, so they stay NULL.
 
-
--- 2.7 — IS NULL / Identify Missing Values
--- 2.7.9 — Check Remaining Text Columns
--- Task: Find blanks in remaining text columns.
--- (Make sure no text column has hidden empty values.)
-
-SELECT
-    SUM(CASE WHEN TRIM(Campaign_Type) = ''
-        THEN 1 ELSE 0 END) AS Blank_Campaign_Type,
-    SUM(CASE WHEN TRIM(Marketing_Channel) = ''
-        THEN 1 ELSE 0 END) AS Blank_Channel,
-    SUM(CASE WHEN TRIM(Scenario_ID) = ''
-        THEN 1 ELSE 0 END) AS Blank_Scenario_ID
-FROM Dim_Campaign_Staging;
-
-SELECT
-    SUM(CASE WHEN TRIM(Gender) = ''
-        THEN 1 ELSE 0 END) AS Blank_Gender,
-    SUM(CASE WHEN TRIM(Age_Group) = ''
-        THEN 1 ELSE 0 END) AS Blank_Age_Group,
-    SUM(CASE WHEN TRIM(Segment_Source) = ''
-        THEN 1 ELSE 0 END) AS Blank_Source
-FROM Dim_CustomerSegment_Staging;
-
-SELECT
-    SUM(CASE WHEN TRIM(Quarter) = ''
-        THEN 1 ELSE 0 END) AS Blank_Quarter
-FROM Dim_Date_Staging;
-
-SELECT
-    SUM(CASE WHEN TRIM(Country) = ''
-        THEN 1 ELSE 0 END) AS Blank_Country,
-    SUM(CASE WHEN TRIM(Region) = ''
-        THEN 1 ELSE 0 END) AS Blank_Region,
-    SUM(CASE WHEN TRIM(Market_Group) = ''
-        THEN 1 ELSE 0 END) AS Blank_Market_Group
-FROM Dim_Geography_Staging;
-
-SELECT
-    SUM(CASE WHEN TRIM(Device_Type) = ''
-        THEN 1 ELSE 0 END) AS Blank_Device_Type,
-    SUM(CASE WHEN TRIM(OS_Family) = ''
-        THEN 1 ELSE 0 END) AS Blank_OS_Family,
-    SUM(CASE WHEN TRIM(Store) = ''
-        THEN 1 ELSE 0 END) AS Blank_Store
-FROM Dim_Platform_Staging;
-
-
-
-
--- 2.8 — CASE / Standardise Categories
--- 2.8.1 — Inspect Categorical Values
--- Task: Inspect categories across five dimensions.
--- (Find category names that may be inconsistent.)
-
-SELECT DISTINCT Campaign_Type, Marketing_Channel
+-- 2.7.3 Count missing values in the five lookup tables
+-- One count for each table. Every count should be 0.
+SELECT 'Dim_Campaign' AS Table_Name, COUNT(*) AS Rows_With_Missing
 FROM Dim_Campaign_Staging
-ORDER BY Campaign_Type, Marketing_Channel;
-
-SELECT DISTINCT
-    Behaviour_Segment, Gender,
-    Age_Group, Segment_Source
-FROM Dim_CustomerSegment_Staging
-ORDER BY Behaviour_Segment, Gender, Age_Group;
-
-SELECT DISTINCT Quarter, Day_Name
-FROM Dim_Date_Staging
-ORDER BY Quarter, Day_Name;
-
-SELECT DISTINCT Country, Region, City, Market_Group
-FROM Dim_Geography_Staging
-ORDER BY Country, Region, City;
-
-SELECT DISTINCT
-    Platform_Name, Device_Type,
-    OS_Family, Store
-FROM Dim_Platform_Staging
-ORDER BY Platform_Name, Device_Type;
-
-
-
--- 2.8 — CASE / Standardise Categories
--- 2.8.2 — Verify Category Consistency
--- Task: Find inconsistent category formatting.
--- (Check for unwanted spaces in category names.)
-
-SELECT 'Campaign_Type' AS Category,
-       COUNT(*) AS Problem_Count
-FROM Dim_Campaign_Staging
-WHERE Campaign_Type <> TRIM(Campaign_Type)
-
+WHERE Campaign_ID IS NULL
+   OR Campaign_Name IS NULL
+   OR Campaign_Type IS NULL
+   OR Marketing_Channel IS NULL
+   OR Scenario_ID IS NULL
+   OR Start_Date IS NULL
+   OR End_Date IS NULL
 UNION ALL
-
-SELECT 'Marketing_Channel', COUNT(*)
-FROM Dim_Campaign_Staging
-WHERE Marketing_Channel <> TRIM(Marketing_Channel)
-
-UNION ALL
-
-SELECT 'Behaviour_Segment', COUNT(*)
-FROM Dim_CustomerSegment_Staging
-WHERE Behaviour_Segment <> TRIM(Behaviour_Segment)
-
-UNION ALL
-
-SELECT 'Gender', COUNT(*)
-FROM Dim_CustomerSegment_Staging
-WHERE Gender <> TRIM(Gender)
-
-UNION ALL
-
-SELECT 'Age_Group', COUNT(*)
-FROM Dim_CustomerSegment_Staging
-WHERE Age_Group <> TRIM(Age_Group)
-
-UNION ALL
-
-SELECT 'Platform_Name', COUNT(*)
-FROM Dim_Platform_Staging
-WHERE Platform_Name <> TRIM(Platform_Name);
-
-
-
-
--- 2.8 — CASE / Standardise Categories
--- 2.8.3 — Verify Trailing Spaces
--- Task: Check category formatting accurately.
--- (Find extra spaces the previous check might miss.)
-
-SELECT
-    SUM(CASE WHEN
-        DATALENGTH(Campaign_Type) <>
-        DATALENGTH(TRIM(Campaign_Type))
-        THEN 1 ELSE 0 END) AS Campaign_Type_Issues,
-
-    SUM(CASE WHEN
-        DATALENGTH(Marketing_Channel) <>
-        DATALENGTH(TRIM(Marketing_Channel))
-        THEN 1 ELSE 0 END) AS Channel_Issues
-FROM Dim_Campaign_Staging;
-
-SELECT
-    SUM(CASE WHEN
-        DATALENGTH(Behaviour_Segment) <>
-        DATALENGTH(TRIM(Behaviour_Segment))
-        THEN 1 ELSE 0 END) AS Behaviour_Issues,
-
-    SUM(CASE WHEN
-        DATALENGTH(Gender) <>
-        DATALENGTH(TRIM(Gender))
-        THEN 1 ELSE 0 END) AS Gender_Issues,
-
-    SUM(CASE WHEN
-        DATALENGTH(Age_Group) <>
-        DATALENGTH(TRIM(Age_Group))
-        THEN 1 ELSE 0 END) AS Age_Group_Issues
-FROM Dim_CustomerSegment_Staging;
-
-SELECT
-    SUM(CASE WHEN
-        DATALENGTH(Platform_Name) <>
-        DATALENGTH(TRIM(Platform_Name))
-        THEN 1 ELSE 0 END) AS Platform_Issues
-FROM Dim_Platform_Staging;
-
-
-
-
--- 2.9 — Final Cleaning Verification
--- 2.9.1 — Verify Final Staging Row Counts
--- Task: Check record totals across six tables.
--- (Make sure cleaning did not lose any records.)
-
-SELECT 'Dim_Campaign' AS Table_Name,
-       COUNT(*) AS Row_Count
-FROM Dim_Campaign_Staging
-
-UNION ALL
-
 SELECT 'Dim_CustomerSegment', COUNT(*)
 FROM Dim_CustomerSegment_Staging
-
+WHERE CustomerSegment_ID IS NULL
+   OR Behaviour_Segment IS NULL
+   OR Gender IS NULL
+   OR Age_Group IS NULL
+   OR Segment_Source IS NULL
 UNION ALL
-
 SELECT 'Dim_Date', COUNT(*)
 FROM Dim_Date_Staging
-
+WHERE Date_ID IS NULL
+   OR Full_Date IS NULL
+   OR Year IS NULL
+   OR Quarter IS NULL
+   OR Month IS NULL
+   OR Day IS NULL
+   OR Day_Name IS NULL
 UNION ALL
-
 SELECT 'Dim_Geography', COUNT(*)
 FROM Dim_Geography_Staging
-
+WHERE Country_ID IS NULL
+   OR Country IS NULL
+   OR Region IS NULL
+   OR City IS NULL
+   OR Market_Group IS NULL
 UNION ALL
-
 SELECT 'Dim_Platform', COUNT(*)
 FROM Dim_Platform_Staging
+WHERE Platform_ID IS NULL
+   OR Platform_Name IS NULL
+   OR Device_Type IS NULL
+   OR OS_Family IS NULL
+   OR Store IS NULL;
 
-UNION ALL
+-- FINDING: All 0.
 
-SELECT 'Fact_Marketing', COUNT(*)
-FROM Fact_Marketing_Staging;
-
-
-
-
--- 2.9 — Final Cleaning Verification
--- 2.9.2 — Verify Primary Key Duplicates
--- Task: Check duplicate IDs across all six tables.
--- (Make sure each record has its own unique ID.)
-
-SELECT 'Dim_Campaign' AS Table_Name,
-    COUNT(*) - COUNT(DISTINCT Campaign_ID)
-        AS Duplicate_IDs
+-- 2.7.4 Look for blank text
+-- An empty box isn't NULL, so it needs its own check. Every count should be 0.
+SELECT 'Campaign' AS Table_Name, COUNT(*) AS Blank_Rows
 FROM Dim_Campaign_Staging
-
+WHERE TRIM(Campaign_Name) = '' OR TRIM(Campaign_Type) = '' OR TRIM(Marketing_Channel) = ''
 UNION ALL
-
-SELECT 'Dim_CustomerSegment',
-    COUNT(*) - COUNT(DISTINCT CustomerSegment_ID)
+SELECT 'Segment', COUNT(*)
 FROM Dim_CustomerSegment_Staging
-
+WHERE TRIM(Behaviour_Segment) = '' OR TRIM(Gender) = '' OR TRIM(Age_Group) = ''
 UNION ALL
-
-SELECT 'Dim_Date',
-    COUNT(*) - COUNT(DISTINCT Date_ID)
-FROM Dim_Date_Staging
-
-UNION ALL
-
-SELECT 'Dim_Geography',
-    COUNT(*) - COUNT(DISTINCT Country_ID)
+SELECT 'Geography', COUNT(*)
 FROM Dim_Geography_Staging
-
+WHERE TRIM(City) = '' OR TRIM(Region) = ''
 UNION ALL
-
-SELECT 'Dim_Platform',
-    COUNT(*) - COUNT(DISTINCT Platform_ID)
+SELECT 'Platform', COUNT(*)
 FROM Dim_Platform_Staging
-
-UNION ALL
-
-SELECT 'Fact_Marketing',
-    COUNT(*) - COUNT(DISTINCT Marketing_Performance_ID)
-FROM Fact_Marketing_Staging;
+WHERE TRIM(Platform_Name) = '';
 
 
+-- ------------------------------------------------------------
+-- 2.8 DISTINCT / CHECK THE CATEGORIES
+-- ------------------------------------------------------------
 
--- 2.9 — Final Cleaning Verification
--- 2.9.3 — Verify Final Marketing Business Rules
--- Task: Check invalid marketing values and relationships.
--- (Make sure our marketing numbers still make sense.)
+-- 2.8.1 List every category
+-- Look for the same thing spelled two ways.
+SELECT DISTINCT Marketing_Channel, Campaign_Type FROM Dim_Campaign_Staging ORDER BY Marketing_Channel;
+SELECT DISTINCT Behaviour_Segment FROM Dim_CustomerSegment_Staging ORDER BY Behaviour_Segment;
+SELECT DISTINCT Gender FROM Dim_CustomerSegment_Staging ORDER BY Gender;
+SELECT DISTINCT Age_Group FROM Dim_CustomerSegment_Staging ORDER BY Age_Group;
+SELECT DISTINCT City, Region FROM Dim_Geography_Staging ORDER BY City;
+SELECT DISTINCT Platform_Name, Store FROM Dim_Platform_Staging ORDER BY Platform_Name;
 
+-- FINDING: 4 channels, 6 audiences, 5 cities, 2 phones. No double spellings.
+
+
+-- ------------------------------------------------------------
+-- 2.9 LEFT JOIN / FINAL CLEANING CHECK
+-- ------------------------------------------------------------
+
+-- 2.9.1 Look for IDs that match nothing
+-- A LEFT JOIN keeps every marketing row. If the other side is NULL, that ID has no match.
 SELECT
-    SUM(CASE WHEN Impressions < 0 OR Clicks < 0
-        OR Installs < 0 OR Attributed_Registrations < 0
-        OR Waitlist_Signups < 0 OR Ad_Spend < 0
-        THEN 1 ELSE 0 END) AS Negative_Value_Rows,
-
-    SUM(CASE WHEN Clicks > Impressions
-        THEN 1 ELSE 0 END) AS Invalid_Click_Rows,
-
-    SUM(CASE WHEN Installs > Clicks
-        THEN 1 ELSE 0 END) AS Invalid_Install_Rows,
-
-    SUM(CASE WHEN Attributed_Registrations > Installs
-        THEN 1 ELSE 0 END) AS Invalid_Registration_Rows
-
-FROM Fact_Marketing_Staging;
-
-
-
--- 2.9 — Final Cleaning Verification
--- 2.9.4 — Final Referential Integrity Verification
--- Task: Verify all five foreign key relationships.
--- (Make sure every marketing ID links to a real record.)
-
-SELECT
-    SUM(CASE WHEN d.Date_ID IS NULL
-        THEN 1 ELSE 0 END) AS Orphan_Date_IDs,
-
-    SUM(CASE WHEN c.Campaign_ID IS NULL
-        THEN 1 ELSE 0 END) AS Orphan_Campaign_IDs,
-
-    SUM(CASE WHEN g.Country_ID IS NULL
-        THEN 1 ELSE 0 END) AS Orphan_Country_IDs,
-
-    SUM(CASE WHEN p.Platform_ID IS NULL
-        THEN 1 ELSE 0 END) AS Orphan_Platform_IDs,
-
-    SUM(CASE WHEN s.CustomerSegment_ID IS NULL
-        THEN 1 ELSE 0 END) AS Orphan_Segment_IDs
-
+    SUM(CASE WHEN d.Date_ID IS NULL THEN 1 ELSE 0 END)            AS Unmatched_Dates,
+    SUM(CASE WHEN c.Campaign_ID IS NULL THEN 1 ELSE 0 END)        AS Unmatched_Campaigns,
+    SUM(CASE WHEN g.Country_ID IS NULL THEN 1 ELSE 0 END)         AS Unmatched_Cities,
+    SUM(CASE WHEN p.Platform_ID IS NULL THEN 1 ELSE 0 END)        AS Unmatched_Platforms,
+    SUM(CASE WHEN s.CustomerSegment_ID IS NULL THEN 1 ELSE 0 END) AS Unmatched_Segments
 FROM Fact_Marketing_Staging AS f
-LEFT JOIN Dim_Date_Staging AS d
-    ON f.Date_ID = d.Date_ID
-LEFT JOIN Dim_Campaign_Staging AS c
-    ON f.Campaign_ID = c.Campaign_ID
-LEFT JOIN Dim_Geography_Staging AS g
-    ON f.Country_ID = g.Country_ID
-LEFT JOIN Dim_Platform_Staging AS p
-    ON f.Platform_ID = p.Platform_ID
-LEFT JOIN Dim_CustomerSegment_Staging AS s
-    ON f.CustomerSegment_ID = s.CustomerSegment_ID;
+LEFT JOIN Dim_Date_Staging AS d            ON f.Date_ID = d.Date_ID
+LEFT JOIN Dim_Campaign_Staging AS c        ON f.Campaign_ID = c.Campaign_ID
+LEFT JOIN Dim_Geography_Staging AS g       ON f.Country_ID = g.Country_ID
+LEFT JOIN Dim_Platform_Staging AS p        ON f.Platform_ID = p.Platform_ID
+LEFT JOIN Dim_CustomerSegment_Staging AS s ON f.CustomerSegment_ID = s.CustomerSegment_ID;
+
+-- FINDING: All 0. Every marketing row can be joined safely.
+
+-- PHASE 2 SUMMARY
+-- Fixed:   a hidden character at the end of the lines, '$' and 'AUD' in four cost columns,
+--          five spellings of one sentence, 3 date columns and 11 ID columns stored as text.
+-- Checked: duplicates, impossible values, missing values, blanks and broken links. None needed fixing.
 
 
+-- ============================================================
+-- PHASE 3: EXPLORE THE DATA
+-- ============================================================
 
-/*
+-- ------------------------------------------------------------
+-- 3.1 COUNT / HOW MUCH ACTIVITY
+-- ------------------------------------------------------------
 
-
-
-**Database:** sweeps_db2  
-**Status:** COMPLETE  
-**Kernels Completed:** 2.1–2.9  
-**Tables Validated:** 6 staging tables
-
----
-
-## 1. FINAL PHASE 2 VALIDATION CHECKLIST
-
-| Validation | Result | Status |
-|---|---|---|
-| Staging tables created | All 6 | PASSED |
-| Row counts reconciled | All 6 matched | PASSED |
-| Duplicate ID checks | 0 duplicates | PASSED |
-| Financial data types | 4 converted to DECIMAL | PASSED |
-| Date data types | 3 converted to DATE | PASSED |
-| Numeric identifier types | 11 converted to INT | PASSED |
-| NULL values | Investigated | PASSED |
-| Blank text values | No blanks detected | PASSED |
-| Category consistency | No confirmed corrections required | PASSED |
-| Marketing business rules | 0 violations | PASSED |
-| Foreign-key relationships | 0 orphan records | PASSED |
-
----
-
-## 2. VERIFIED STAGING TABLE ROW COUNTS
-
-| Table | Final Rows |
-|---|---:|
-| Dim_Campaign_Staging | 15 |
-| Dim_CustomerSegment_Staging | 61 |
-| Dim_Date_Staging | 365 |
-| Dim_Geography_Staging | 5 |
-| Dim_Platform_Staging | 2 |
-| Fact_Marketing_Staging | 10,000 |
-
-All six tables retained their expected row counts.
-
----
-
-## 3. FINANCIAL DATA-TYPE CORRECTIONS
-
-The following columns were converted from VARCHAR(50)
-to DECIMAL(18,4):
-
-1. Ad_Spend
-2. Cost_Per_Click
-3. Cost_Per_Install
-4. Cost_Per_Acquisition
-
-Currency formatting was cleaned before conversion.
-
-All four data-type conversions were verified.
-
----
-
-## 4. DATE DATA-TYPE CORRECTIONS
-
-The following columns were converted from VARCHAR(50)
-to DATE:
-
-1. Dim_Campaign_Staging.Start_Date
-2. Dim_Campaign_Staging.End_Date
-3. Dim_Date_Staging.Full_Date
-
-End_Date initially contained 15 conversion failures.
-
-Investigation identified a hidden carriage-return
-character: CHAR(13).
-
-The unwanted characters were removed.
-
-Final date-conversion failures: 0.
-
-All three DATE data types were verified.
-
----
-
-## 5. IDENTIFIER DATA-TYPE CORRECTIONS
-
-Eleven numeric identifier columns were converted
-from VARCHAR(50) to INT.
-
-Five dimension IDs and six fact-table IDs were converted.
-
-Scenario_ID remained VARCHAR because it contains text.
-
-Conversion compatibility and identifier formatting
-were checked before conversion.
-
-Final identifier types were verified.
-
----
-
-## 6. MISSING FINANCIAL VALUES
-
-| Column | NULL Count | Decision |
-|---|---:|---|
-| Cost_Per_Click | 604 | RETAIN NULL |
-| Cost_Per_Install | 5,489 | RETAIN NULL |
-| Cost_Per_Acquisition | 6,343 | RETAIN NULL |
-
-### Investigation Findings
-
-- All 604 missing CPC values correspond to zero clicks.
-- All 5,489 missing CPI values correspond to zero installs.
-- All 6,343 missing CPA values correspond to zero registrations.
-- No missing costs were found where the corresponding activity was positive.
-
-### Decision
-
-RETAIN existing NULL values.
-
-These missing costs are consistent with undefined
-per-event costs when the corresponding event count is zero.
-
-No corrective UPDATE was necessary.
-
----
-
-## 7. FINAL DATA-QUALITY RESULTS
-
-### Primary Key Checks
-- Duplicate IDs: 0 across all six tables.
-- NULL identifiers: 0.
-
-### Foreign Key Checks
-- Orphan Date_ID records: 0.
-- Orphan Campaign_ID records: 0.
-- Orphan Country_ID records: 0.
-- Orphan Platform_ID records: 0.
-- Orphan CustomerSegment_ID records: 0.
-
-### Marketing Business Rules
-- Negative-value records: 0.
-- Clicks exceeding impressions: 0.
-- Installs exceeding clicks: 0.
-- Registrations exceeding installs: 0.
-
-### Text and Category Checks
-- No blank or space-only values detected in checked text columns.
-- No confirmed category inconsistencies requiring correction.
-- Ad_Spend_Provenance was standardised earlier in Phase 2.
-- Hidden CHAR(13) was also removed from the other tables (2.6.13b).
-
----
-
-## 8. IMPORTANT LIMITATIONS
-
-- Matching row counts do not prove every original record is unchanged.
-- Primary-key and foreign-key constraints have not been created.
-- Category checks do not guarantee every possible inconsistency is absent.
-- The checks confirm practical data-quality readiness,
-  not the absence of every conceivable anomaly.
-
----
-
-
-
-*/
-
-
-
-
--- 3.1 — COUNT / Record Volumes
--- 3.1.1 — Count Marketing Records with Activity
--- Task: Count records with positive marketing activity.
--- (Find how many rows recorded actual user actions.)
-
+-- 3.1.1 Count the rows that did something
+-- Shows how many records had a view, a click, an install and a sign-up.
 SELECT
-    COUNT(*) AS Active_Records
-FROM Fact_Marketing_Staging
-WHERE Clicks > 0
-   OR Installs > 0
-   OR Attributed_Registrations > 0;
-
-
-
--- 3.2 — DISTINCT / Unique Categories
--- 3.2.1 — Campaign Types and Marketing Channels
--- Task: Identify unique marketing categories.
--- (Show each different type and channel only once.)
-
-SELECT DISTINCT
-    Campaign_Type,
-    Marketing_Channel
-FROM Dim_Campaign_Staging
-ORDER BY Campaign_Type, Marketing_Channel;
-
-
-
--- 3.2 — DISTINCT / Unique Categories
--- 3.2.2 — Identify Customer Segment Categories
--- Task: Find unique customer behaviour segments.
--- (Show every different customer group only once.)
-
-SELECT DISTINCT
-    Behaviour_Segment
-FROM Dim_CustomerSegment_Staging
-ORDER BY Behaviour_Segment;
-
-
--- 3.2 — DISTINCT / Unique Categories
--- 3.2.3 — Identify Geographic Categories
--- Task: Find unique regions and cities.
--- (Show each different region and city only once.)
-
-SELECT DISTINCT
-    Region,
-    City
-FROM Dim_Geography_Staging
-ORDER BY Region, City;
-
-
-
--- 3.2 — DISTINCT / Unique Categories
--- 3.2.4 — Identify Platform Categories
--- Task: Find unique platform and device categories.
--- (Show each different platform combination once.)
-
-SELECT DISTINCT
-    Platform_Name,
-    Device_Type,
-    OS_Family
-FROM Dim_Platform_Staging
-ORDER BY Platform_Name;
-
-
-
--- 3.3 — MIN / MAX / Ranges
--- 3.3.1 — Earliest and Latest Marketing Dates
--- Task: Identify the date range of the dataset.
--- (Find the first and last recorded dates.)
-
-SELECT
-    MIN(Full_Date) AS Earliest_Date,
-    MAX(Full_Date) AS Latest_Date
-FROM Dim_Date_Staging;
-
-
-
-
--- 3.3 — MIN / MAX / Ranges
--- 3.3.2 — Minimum and Maximum Marketing Values Per Observation
--- Task: Find minimum and maximum values per observation.
--- (Find the smallest and largest values in individual rows.)
-
-SELECT
-    MIN(Impressions) AS Min_Impressions_Per_Observation,
-    MAX(Impressions) AS Max_Impressions_Per_Observation,
-    MIN(Clicks) AS Min_Clicks_Per_Observation,
-    MAX(Clicks) AS Max_Clicks_Per_Observation,
-    MIN(Installs) AS Min_Installs_Per_Observation,
-    MAX(Installs) AS Max_Installs_Per_Observation,
-    MIN(Attributed_Registrations) AS Min_Registrations_Per_Observation,
-    MAX(Attributed_Registrations) AS Max_Registrations_Per_Observation,
-    MIN(Ad_Spend) AS Min_Ad_Spend_Per_Observation,
-    MAX(Ad_Spend) AS Max_Ad_Spend_Per_Observation
+    COUNT(*) AS All_Rows,
+    SUM(CASE WHEN Impressions > 0 THEN 1 ELSE 0 END) AS Rows_With_Views,
+    SUM(CASE WHEN Clicks > 0 THEN 1 ELSE 0 END) AS Rows_With_Clicks,
+    SUM(CASE WHEN Installs > 0 THEN 1 ELSE 0 END) AS Rows_With_Installs,
+    SUM(CASE WHEN Attributed_Registrations > 0 THEN 1 ELSE 0 END) AS Rows_With_Signups
 FROM Fact_Marketing_Staging;
 
+-- FINDING: Fewer than half the rows (4,511) brought an install, and 3,657 brought a sign-up.
 
 
--- 3.4 — SUM / AVG / Totals and Averages
--- 3.4.1 — Total Marketing Activity and Advertising Spend
--- Task: Calculate overall marketing totals.
--- (Add up marketing activity across all observations.)
+-- ------------------------------------------------------------
+-- 3.2 GROUP BY / WHAT'S IN EACH CATEGORY
+-- ------------------------------------------------------------
 
+-- 3.2.1 Count campaigns by channel and type
+-- Shows where the campaigns sit.
+SELECT Marketing_Channel, Campaign_Type, COUNT(*) AS Total_Campaigns
+FROM Dim_Campaign_Staging
+GROUP BY Marketing_Channel, Campaign_Type
+ORDER BY Marketing_Channel, Campaign_Type;
+
+-- FINDING: Paid Social has 7 campaigns, Paid Search 4, Paid Video 2 and Creator Partnerships 2.
+
+
+-- ------------------------------------------------------------
+-- 3.3 MIN / MAX / RANGES
+-- ------------------------------------------------------------
+
+-- 3.3.1 First and last day
+-- Uses the marketing rows, so it only shows days that had activity.
+SELECT MIN(d.Full_Date) AS First_Day, MAX(d.Full_Date) AS Last_Day
+FROM Fact_Marketing_Staging AS f
+JOIN Dim_Date_Staging AS d ON f.Date_ID = d.Date_ID;
+
+-- 3.3.2 Smallest and biggest values in one row
+-- A quick way to spot a number that looks wrong.
+SELECT
+    MIN(Impressions) AS Min_Views,     MAX(Impressions) AS Max_Views,
+    MIN(Clicks) AS Min_Clicks,         MAX(Clicks) AS Max_Clicks,
+    MIN(Installs) AS Min_Installs,     MAX(Installs) AS Max_Installs,
+    MIN(Attributed_Registrations) AS Min_Signups, MAX(Attributed_Registrations) AS Max_Signups,
+    MIN(Ad_Spend) AS Min_Spend,        MAX(Ad_Spend) AS Max_Spend,
+    MIN(Cost_Per_Click) AS Min_CPC,    MAX(Cost_Per_Click) AS Max_CPC,
+    MIN(Cost_Per_Install) AS Min_CPI,  MAX(Cost_Per_Install) AS Max_CPI,
+    MIN(Cost_Per_Acquisition) AS Min_CPA, MAX(Cost_Per_Acquisition) AS Max_CPA
+FROM Fact_Marketing_Staging;
+
+-- FINDING: One row spends between A$0.57 and A$27.29. Nothing is negative or silly.
+
+-- 3.3.3 Look at the most expensive clicks
+-- Checks whether the biggest costs are real or a mistake.
+SELECT TOP 10
+    f.Marketing_Performance_ID, c.Campaign_Name, f.Clicks, f.Ad_Spend, f.Cost_Per_Click
+FROM Fact_Marketing_Staging AS f
+JOIN Dim_Campaign_Staging AS c ON f.Campaign_ID = c.Campaign_ID
+ORDER BY f.Cost_Per_Click DESC;
+
+-- FINDING: They're real. Each of these rows got only 1 click, so that one click carries the whole cost.
+--          8 of the 10 are the same campaign: YouTube Gameplay Explainer.
+
+
+-- ------------------------------------------------------------
+-- 3.4 SUM / AVG / TOTALS
+-- ------------------------------------------------------------
+
+-- 3.4.1 The big totals
+-- Every later report must add up to these numbers.
 SELECT
     SUM(Impressions) AS Total_Impressions,
     SUM(Clicks) AS Total_Clicks,
     SUM(Installs) AS Total_Installs,
     SUM(Attributed_Registrations) AS Total_Registrations,
     SUM(Waitlist_Signups) AS Total_Waitlist_Signups,
-    SUM(Ad_Spend) AS Total_Ad_Spend
+    ROUND(SUM(Ad_Spend), 2) AS Total_Ad_Spend
 FROM Fact_Marketing_Staging;
 
+-- FINDING: 2,085,345 views, 46,786 clicks, 7,887 installs, 5,652 sign-ups, 479 waitlist sign-ups, A$33,450 spent.
 
-
-
--- 3.4 — SUM / AVG / Totals and Averages
--- 3.4.2 — Average Marketing Activity Per Observation
--- Task: Calculate average values per observation.
--- (Find the average marketing activity in one row.)
-
+-- 3.4.2 The average row
+-- CAST keeps the decimals. AVG of whole numbers would cut them off.
 SELECT
-    AVG(CAST(Impressions AS DECIMAL(18,2))) AS Avg_Impressions_Per_Observation,
-    AVG(CAST(Clicks AS DECIMAL(18,2))) AS Avg_Clicks_Per_Observation,
-    AVG(CAST(Installs AS DECIMAL(18,2))) AS Avg_Installs_Per_Observation,
-    AVG(CAST(Attributed_Registrations AS DECIMAL(18,2))) AS Avg_Registrations_Per_Observation,
-    AVG(CAST(Waitlist_Signups AS DECIMAL(18,2))) AS Avg_Waitlist_Per_Observation,
-    AVG(Ad_Spend) AS Avg_Ad_Spend_Per_Observation
+    ROUND(AVG(CAST(Impressions AS DECIMAL(18,2))), 2) AS Avg_Impressions,
+    ROUND(AVG(CAST(Clicks AS DECIMAL(18,2))), 2) AS Avg_Clicks,
+    ROUND(AVG(CAST(Installs AS DECIMAL(18,2))), 2) AS Avg_Installs,
+    ROUND(AVG(CAST(Attributed_Registrations AS DECIMAL(18,2))), 2) AS Avg_Registrations,
+    ROUND(AVG(CAST(Waitlist_Signups AS DECIMAL(18,2))), 2) AS Avg_Waitlist_Signups,
+    ROUND(AVG(Ad_Spend), 2) AS Avg_Ad_Spend
 FROM Fact_Marketing_Staging;
 
+-- FINDING: An average row has 209 views, 4.7 clicks, 0.8 installs, 0.6 sign-ups and costs A$3.35.
 
--- 3.5 — GROUP BY / Category Breakdown
--- 3.5.1 — Marketing Activity by Campaign ID
--- Task: Summarise marketing activity per campaign.
--- (Put matching campaigns together and add their activity.)
 
+-- ------------------------------------------------------------
+-- 3.5 JOIN + GROUP BY / INSTALLS BY CAMPAIGN
+-- ------------------------------------------------------------
+
+-- 3.5.1 Add up each campaign and show its share
+-- The small query in brackets is a subquery. It gets the grand total to divide by.
 SELECT
-    Campaign_ID,
-    COUNT(*) AS Total_Observations_per_campaign,
-    SUM(Clicks) AS Total_Clicks_per_campaign,
-    SUM(Installs) AS Total_Installs_per_campaign,
-    SUM(Attributed_Registrations) AS Total_Registrations_per_campaign
-FROM Fact_Marketing_Staging
-GROUP BY Campaign_ID
-ORDER BY Campaign_ID;
+    c.Campaign_ID,
+    c.Campaign_Name,
+    c.Marketing_Channel,
+    SUM(f.Installs) AS Total_Installs,
+    ROUND(100.0 * SUM(f.Installs)
+          / (SELECT SUM(Installs) FROM Fact_Marketing_Staging), 2) AS Install_Share_Percent
+FROM Fact_Marketing_Staging AS f
+JOIN Dim_Campaign_Staging AS c ON f.Campaign_ID = c.Campaign_ID
+GROUP BY c.Campaign_ID, c.Campaign_Name, c.Marketing_Channel
+ORDER BY Total_Installs DESC;
+
+-- FINDING: Google Game Search brings 1,660 installs, 21% of everything. The top four bring 55%.
 
 
+-- ------------------------------------------------------------
+-- 3.6 HAVING / FILTER THE GROUPS
+-- ------------------------------------------------------------
 
--- 3.6 — HAVING / Aggregate Filtering
--- 3.6.1 — Campaigns with Clicks but Zero Installs
--- Task: Find campaigns with clicks but no installs.
--- (Find campaigns people clicked but never installed.)
+-- 3.6.1 Campaigns with at least 500 installs
+-- WHERE filters rows before adding up. HAVING filters groups after adding up.
+SELECT c.Campaign_Name, SUM(f.Installs) AS Total_Installs
+FROM Fact_Marketing_Staging AS f
+JOIN Dim_Campaign_Staging AS c ON f.Campaign_ID = c.Campaign_ID
+GROUP BY c.Campaign_Name
+HAVING SUM(f.Installs) >= 500
+ORDER BY Total_Installs DESC;
 
-SELECT
-    Campaign_ID,
-    SUM(Clicks) AS Total_Clicks_per_campaign,
-    SUM(Installs) AS Total_Installs_per_campaign
-FROM Fact_Marketing_Staging
-GROUP BY Campaign_ID
-HAVING SUM(Clicks) > 0
-   AND SUM(Installs) = 0
-ORDER BY Campaign_ID;
+-- FINDING: 7 of the 15 campaigns reach 500 installs. The 500 line is my own choice, not a company target.
 
+-- 3.6.2 Label every campaign instead of hiding the small ones
+-- HAVING removes the campaigns below 500. CASE keeps all 15 and gives each one a label.
+SELECT c.Campaign_Name,
+       SUM(f.Installs) AS Total_Installs,
+       CASE WHEN SUM(f.Installs) >= 500 THEN 'Meets Benchmark' ELSE 'Below Benchmark' END AS Benchmark
+FROM Fact_Marketing_Staging AS f
+JOIN Dim_Campaign_Staging AS c ON f.Campaign_ID = c.Campaign_ID
+GROUP BY c.Campaign_Name
+ORDER BY Total_Installs DESC;
 
+-- FINDING: 7 meet it and 8 don't.
 
--- 3.7 — ORDER BY / TOP / Extremes
--- 3.7.1 — Top 3 Campaigns by Total Installs
--- Task: Find the three campaigns with most installs.
--- (Show the three campaigns with the most installs.)
+-- 3.6.3 Campaigns with clicks but no installs
+-- People clicked but nobody installed, so the money needs a second look.
+SELECT c.Campaign_Name, c.Campaign_Type,
+       SUM(f.Clicks) AS Total_Clicks,
+       SUM(f.Installs) AS Total_Installs,
+       SUM(f.Waitlist_Signups) AS Total_Waitlist_Signups,
+       ROUND(SUM(f.Ad_Spend), 2) AS Total_Ad_Spend
+FROM Fact_Marketing_Staging AS f
+JOIN Dim_Campaign_Staging AS c ON f.Campaign_ID = c.Campaign_ID
+GROUP BY c.Campaign_Name, c.Campaign_Type
+HAVING SUM(f.Clicks) > 0 AND SUM(f.Installs) = 0;
 
-SELECT TOP 3
-    Campaign_ID,
-    SUM(Installs) AS Total_Installs_Per_Campaign
-FROM Fact_Marketing_Staging
-GROUP BY Campaign_ID
-ORDER BY Total_Installs_Per_Campaign DESC;
-
-
-
--- 3.7 — ORDER BY / TOP / Extremes
--- 3.7.1 — Top 3 Campaigns by Total Installs
--- Task: Find top campaigns, names and channels.
--- (Show the three campaigns with the most installs.)
-
-SELECT TOP 3
-    C.Campaign_ID,
-    C.Campaign_Name,
-    C.Marketing_Channel,
-    SUM(F.Installs) AS Total_Installs_Per_Campaign
-FROM Fact_Marketing_Staging AS F
-INNER JOIN Dim_Campaign_Staging AS C
-    ON F.Campaign_ID = C.Campaign_ID
-GROUP BY
-    C.Campaign_ID,
-    C.Campaign_Name,
-    C.Marketing_Channel
-ORDER BY Total_Installs_Per_Campaign DESC;
+-- FINDING: Only one: Championship Interest List, A$310.64 and 407 clicks.
+--          It's a waitlist campaign. Its job was the 166 waitlist sign-ups, not installs, so it isn't a failure.
 
 
+-- ------------------------------------------------------------
+-- 3.7 TOP / RANK / BEST AND WORST
+-- ------------------------------------------------------------
 
-
--- 3.2 — DISTINCT / Category Discovery
--- 3.2.4 — Count Records by Important Category
--- Task: Count campaigns in each campaign type.
--- (Count how many campaigns belong to each group.)
-
-SELECT
-    Campaign_Type,
-    COUNT(*) AS Total_Campaigns_Per_Type
-FROM Dim_Campaign_Staging
-GROUP BY Campaign_Type
-ORDER BY Total_Campaigns_Per_Type DESC;
-
-
--- 3.3 — MIN / MAX / Range Inspection
--- 3.3.3 — Inspect Advertising Spend and Cost Ranges
--- Task: Find minimum and maximum cost values.
--- (Find the smallest and largest costs per observation.)
-
-SELECT
-    MIN(Cost_Per_Click) AS Min_CPC_Per_Observation,
-    MAX(Cost_Per_Click) AS Max_CPC_Per_Observation,
-    MIN(Cost_Per_Install) AS Min_CPI_Per_Observation,
-    MAX(Cost_Per_Install) AS Max_CPI_Per_Observation,
-    MIN(Cost_Per_Acquisition) AS Min_CPA_Per_Observation,
-    MAX(Cost_Per_Acquisition) AS Max_CPA_Per_Observation
-FROM Fact_Marketing_Staging;
-
-
--- 3.3 — MIN / MAX / Range Inspection
--- 3.3.4 — Identify Values Requiring Investigation
--- Task: Inspect observations with highest click costs.
--- (Find the five observations with the costliest clicks.)
-
-SELECT TOP 5
-    Marketing_Performance_ID,
-    Clicks,
-    Cost_Per_Click,
-    Ad_Spend
-FROM Fact_Marketing_Staging
-WHERE Cost_Per_Click IS NOT NULL
-ORDER BY Cost_Per_Click DESC;
-
---These five observations had the highest recorded costs per click 
---in the dataset. That makes them worth investigating to see 
---whether the advertising money was spent efficiently.
-
-
-
--- 3.5 — GROUP BY / Campaign Distribution
--- 3.5.3 — Campaign Contribution to Overall Installs
--- Task: Calculate each campaign's share of installs.
--- (Find how much each campaign adds to total installs.)
-
+-- 3.7.1 Top 3 and bottom 3 campaigns
+-- Two rankings side by side: one from the top, one from the bottom.
 WITH Campaign_Installs AS (
-    SELECT
-        Campaign_ID,
-        SUM(Installs) AS Total_Installs_Per_Campaign
+    SELECT c.Campaign_Name, SUM(f.Installs) AS Total_Installs
+    FROM Fact_Marketing_Staging AS f
+    JOIN Dim_Campaign_Staging AS c ON f.Campaign_ID = c.Campaign_ID
+    GROUP BY c.Campaign_Name
+),
+Ranked AS (
+    SELECT Campaign_Name, Total_Installs,
+           RANK() OVER (ORDER BY Total_Installs DESC) AS Rank_From_Top,
+           RANK() OVER (ORDER BY Total_Installs ASC) AS Rank_From_Bottom
+    FROM Campaign_Installs
+)
+SELECT *
+FROM Ranked
+WHERE Rank_From_Top <= 3 OR Rank_From_Bottom <= 3
+ORDER BY Total_Installs DESC;
+
+-- FINDING: Best: Google Game Search, Meta App Install, Google Visitor Retarget.
+--          Lowest: YouTube Gameplay Explainer, Perth Creator Collab, Championship Interest List.
+
+-- 3.7.2 Check for ties
+-- Two campaigns with the same total would share a rank. No rows back means no ties.
+SELECT Total_Installs, COUNT(*) AS Campaigns_With_This_Total
+FROM (
+    SELECT Campaign_ID, SUM(Installs) AS Total_Installs
     FROM Fact_Marketing_Staging
     GROUP BY Campaign_ID
-)
+) AS Campaign_Installs
+GROUP BY Total_Installs
+HAVING COUNT(*) > 1;
+
+-- FINDING: No ties.
+
+
+-- ============================================================
+-- PHASE 4: JOIN EVERYTHING INTO ONE TABLE AND BUILD THE KPIs
+-- ============================================================
+
+-- ------------------------------------------------------------
+-- 4.1 INNER JOIN / ADD CAMPAIGN NAMES
+-- ------------------------------------------------------------
+
+-- 4.1.1 Bring in the campaign name
+-- The marketing table only has a campaign number. The join looks up its name.
+SELECT TOP 10
+    f.Marketing_Performance_ID,
+    f.Campaign_ID,
+    c.Campaign_Name,
+    c.Marketing_Channel,
+    f.Installs
+FROM Fact_Marketing_Staging AS f
+INNER JOIN Dim_Campaign_Staging AS c
+    ON f.Campaign_ID = c.Campaign_ID
+ORDER BY f.Marketing_Performance_ID;
+
+-- 4.1.2 Check that the join didn't lose or copy rows
+-- An INNER JOIN drops rows with no match, so count again after joining.
+SELECT COUNT(*) AS Rows_After_Join,
+       COUNT(DISTINCT f.Marketing_Performance_ID) AS Different_Records
+FROM Fact_Marketing_Staging AS f
+INNER JOIN Dim_Campaign_Staging AS c
+    ON f.Campaign_ID = c.Campaign_ID;
+
+-- FINDING: 10,000 and 10,000. Nothing was lost and nothing was copied.
+
+
+-- ------------------------------------------------------------
+-- 4.2 LEFT JOIN / KEEP EVERY ROW
+-- ------------------------------------------------------------
+
+-- 4.2.1 Label the rows that match and the rows that don't
+-- A LEFT JOIN keeps rows with no match and puts NULL in the campaign columns.
 SELECT
-    Campaign_ID,
-    Total_Installs_Per_Campaign,
-    SUM(Total_Installs_Per_Campaign) OVER ()
-        AS Overall_Total_Installs,
-    ROUND(
-        Total_Installs_Per_Campaign * 100.0 /
-        SUM(Total_Installs_Per_Campaign) OVER (),
-        2
-    ) AS Install_Contribution_Pct
-FROM Campaign_Installs
-ORDER BY Install_Contribution_Pct DESC;
-
-
-
--- 3.6 — CTE + WHERE / Aggregate Filtering
--- 3.6.1 — Calculate Campaign-Level Totals
--- Task: Organise campaign installation totals in a CTE.
--- (Put each campaign's total installs into a named result.)
-
--- What is this table telling the business?
--- Campaign 106 leads with 1,660 installs, while Campaign 
---113 has zero, highlighting where acquisition performance differs.
-
-WITH Campaign_Totals AS (
-    SELECT
-        Campaign_ID,
-        SUM(Installs) AS Total_Installs_Per_Campaign
-    FROM Fact_Marketing_Staging
-    GROUP BY Campaign_ID
-)
-SELECT
-    Campaign_ID,
-    Total_Installs_Per_Campaign
-FROM Campaign_Totals
-ORDER BY Campaign_ID;
-
-
-
--- 3.6 — CTE + WHERE / Aggregate Filtering
--- 3.6.2 — Apply Predefined Performance Thresholds
--- Task: Find campaigns generating at least 500 installs.
--- (Show campaigns reaching our 500-install target.)
-
-WITH Campaign_Totals AS (
-    SELECT
-        Campaign_ID,
-        SUM(Installs) AS Total_Installs_Per_Campaign
-    FROM Fact_Marketing_Staging
-    GROUP BY Campaign_ID
-)
-SELECT
-    Campaign_ID,
-    Total_Installs_Per_Campaign
-FROM Campaign_Totals
-WHERE Total_Installs_Per_Campaign >= 500
-ORDER BY Total_Installs_Per_Campaign DESC;
-
--- What is this table telling the business?
--- It identifies campaigns meeting our 500-install benchmark,
--- helping the business see which campaigns deliver higher acquisition volume.
-
-
-
--- 3.6 — CTE + WHERE / Aggregate Filtering
--- 3.6.3 — Compare Campaign Performance Thresholds
--- Task: Classify campaigns using a 500-install benchmark.
--- (Show which campaigns passed or missed the target.)
-
-WITH Campaign_Totals AS (
-    SELECT
-        Campaign_ID,
-        SUM(Installs) AS Total_Installs_Per_Campaign
-    FROM Fact_Marketing_Staging
-    GROUP BY Campaign_ID
-)
-SELECT
-    Campaign_ID,
-    Total_Installs_Per_Campaign,
     CASE
-        WHEN Total_Installs_Per_Campaign >= 500
-        THEN 'Meets Benchmark'
-        ELSE 'Below Benchmark'
-    END AS Performance_Status
-FROM Campaign_Totals
-ORDER BY Total_Installs_Per_Campaign DESC;
-
--- What is this table telling the business?
--- Our previous results show 7 campaigns meet the benchmark
--- and 8 fall below it, highlighting differences in acquisition volume.
-
-
-
--- 3.7 — CTE + RANK / Performance Extremes
--- 3.7.2 — Rank Campaigns by Installation Volume
--- Task: Rank campaigns by total installations.
--- (Give each campaign a position based on installs.)
-
-WITH Campaign_Totals AS (
-    SELECT
-        Campaign_ID,
-        SUM(Installs) AS Total_Installs_Per_Campaign
-    FROM Fact_Marketing_Staging
-    GROUP BY Campaign_ID
-)
-SELECT
-    Campaign_ID,
-    Total_Installs_Per_Campaign,
-    RANK() OVER (
-        ORDER BY Total_Installs_Per_Campaign DESC
-    ) AS Install_Rank
-FROM Campaign_Totals
-ORDER BY Install_Rank;
-
--- What is this table telling the business?
--- It shows which campaigns lead or trail in installs,
--- helping identify the strongest and weakest acquisition volumes.
-
-
--- 3.7 — CTE + RANK / Performance Extremes
--- 3.7.3 — Identify the Highest Performers
--- Task: Find the three highest-ranked campaigns.
--- (Show the campaigns ranked first, second and third.)
-
-WITH Campaign_Totals AS (
-    SELECT
-        Campaign_ID,
-        SUM(Installs) AS Total_Installs_Per_Campaign
-    FROM Fact_Marketing_Staging
-    GROUP BY Campaign_ID
-),
-Campaign_Rankings AS (
-    SELECT
-        Campaign_ID,
-        Total_Installs_Per_Campaign,
-        RANK() OVER (
-            ORDER BY Total_Installs_Per_Campaign DESC
-        ) AS Install_Rank
-    FROM Campaign_Totals
-)
-SELECT
-    Campaign_ID,
-    Total_Installs_Per_Campaign,
-    Install_Rank
-FROM Campaign_Rankings
-WHERE Install_Rank <= 3
-ORDER BY Install_Rank;
-
--- What is this table telling the business?
--- It identifies the three campaigns producing the most installs,
--- helping the business recognise its strongest acquisition campaigns.
-
-
-
--- 3.7 — CTE + RANK / Performance Extremes
--- 3.7.4 — Identify the Lowest Performers
--- Task: Find the three lowest-ranked campaigns.
--- (Show the campaigns with the fewest installs.)
-
-WITH Campaign_Totals AS (
-    SELECT
-        Campaign_ID,
-        SUM(Installs) AS Total_Installs_Per_Campaign
-    FROM Fact_Marketing_Staging
-    GROUP BY Campaign_ID
-),
-Campaign_Rankings AS (
-    SELECT
-        Campaign_ID,
-        Total_Installs_Per_Campaign,
-        RANK() OVER (
-            ORDER BY Total_Installs_Per_Campaign ASC
-        ) AS Lowest_Install_Rank
-    FROM Campaign_Totals
-)
-SELECT
-    Campaign_ID,
-    Total_Installs_Per_Campaign,
-    Lowest_Install_Rank
-FROM Campaign_Rankings
-WHERE Lowest_Install_Rank <= 3
-ORDER BY Lowest_Install_Rank;
-
--- What is this table telling the business?
--- It identifies the three campaigns with the fewest
--- installs, helping the business investigate weak acquisition.
-
-
-
--- 3.7 — CTE + RANK / Performance Extremes
--- 3.7.4 — Identify the Lowest Performers
--- Task: Find the three lowest-ranked campaigns.
--- (Show the campaigns with the fewest installs.)
-
-WITH Campaign_Totals AS (
-    SELECT
-        Campaign_ID,
-        SUM(Installs) AS Total_Installs_Per_Campaign
-    FROM Fact_Marketing_Staging
-    GROUP BY Campaign_ID
-),
-Campaign_Rankings AS (
-    SELECT
-        Campaign_ID,
-        Total_Installs_Per_Campaign,
-        RANK() OVER (
-            ORDER BY Total_Installs_Per_Campaign ASC
-        ) AS Lowest_Install_Rank
-    FROM Campaign_Totals
-)
-SELECT
-    Campaign_ID,
-    Total_Installs_Per_Campaign,
-    Lowest_Install_Rank
-FROM Campaign_Rankings
-WHERE Lowest_Install_Rank <= 3
-ORDER BY Lowest_Install_Rank;
-
--- What is this table telling the business?
--- It identifies the three campaigns with the fewest
--- installs, helping the business investigate weak acquisition.
-
-
-
--- 3.7 — CTE + RANK / Performance Extremes
--- 3.7.5 — Handle Tied Results Correctly
--- Task: Check whether campaigns share install totals.
--- (Find campaigns with exactly the same installs.)
-
-WITH Campaign_Totals AS (
-    SELECT
-        Campaign_ID,
-        SUM(Installs) AS Total_Installs_Per_Campaign
-    FROM Fact_Marketing_Staging
-    GROUP BY Campaign_ID
-)
-SELECT
-    Total_Installs_Per_Campaign,
-    COUNT(*) AS Campaigns_Sharing_Total
-FROM Campaign_Totals
-GROUP BY Total_Installs_Per_Campaign
-HAVING COUNT(*) > 1
-ORDER BY Total_Installs_Per_Campaign DESC;
-
--- What is this table telling the business?
--- It reveals campaigns sharing identical install totals,
--- so tied performers receive fair ranking treatment.
-/*None of our 15 campaigns have the same total number of installs. 
-Each campaign has a unique installation total,
-so there are no ties in our rankings. */ 
-
-
--- 4.1 — INNER JOIN / Campaign Enrichment
--- 4.1.1 — Identify Campaign Primary and Foreign Keys
--- Task: Inspect campaign IDs in both tables.
--- (Find the shared ID connecting campaign information.)
-
-SELECT TOP 10
-    Campaign_ID AS Campaign_Primary_Key,
-    Campaign_Name
-FROM Dim_Campaign_Staging
-ORDER BY Campaign_ID;
-
-SELECT TOP 10
-    Marketing_Performance_ID,
-    Campaign_ID AS Campaign_Foreign_Key
-FROM Fact_Marketing_Staging
-ORDER BY Marketing_Performance_ID;
-
--- What is this table telling the business?
--- Campaign IDs connect each marketing observation to its
--- campaign, allowing accurate campaign-level reporting.
---We already verified unique dimension identifiers 
---and zero orphan campaign IDs in Phase 2. 
---These queries inspect the relationship; 
---they don't create physical PK/FK constraints.
-
-
--- 4.1 — INNER JOIN / Campaign Enrichment
--- 4.1.2 — Join Marketing Facts with Campaigns
--- Task: Match marketing observations with campaigns.
--- (Connect each marketing record to its campaign.)
-
-SELECT TOP 10
-    F.Marketing_Performance_ID,
-    F.Campaign_ID,
-    C.Campaign_Name,
-    C.Marketing_Channel
-FROM Fact_Marketing_Staging AS F
-INNER JOIN Dim_Campaign_Staging AS C
-    ON F.Campaign_ID = C.Campaign_ID
-ORDER BY F.Marketing_Performance_ID;
-
--- What is this table telling the business?
--- It shows which named campaign and marketing channel
--- produced each observation, making results easier to understand.
-
-
-
--- 4.1 — INNER JOIN / Campaign Enrichment
--- 4.1.3 — Inspect Descriptive Campaign Attributes
--- Task: Inspect the business details of each campaign.
--- (Show the name, type, channel and dates of campaigns.)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Campaign_Type,
-    Marketing_Channel,
-    Start_Date,
-    End_Date
-FROM Dim_Campaign_Staging
-ORDER BY Campaign_ID;
-
--- What is this table telling the business?
--- It identifies each campaign's purpose, marketing channel
--- and scheduled dates, making campaign reports easier to
--- understand and compare.
-
-
-
--- 4.1 — INNER JOIN / Campaign Enrichment
--- 4.1.4 — Verify Matched Record Counts
--- Task: Verify matching observations after joining.
--- (Check that all 10,000 observations matched once.)
-
-SELECT
-    COUNT(*) AS Total_Joined_Observations,
-    COUNT(DISTINCT F.Marketing_Performance_ID)
-        AS Unique_Joined_Observations
-FROM Fact_Marketing_Staging AS F
-INNER JOIN Dim_Campaign_Staging AS C
-    ON F.Campaign_ID = C.Campaign_ID;
-
--- What is this table telling the business?
--- If both counts equal 10,000, every source observation
--- has one campaign match, with no missing or extra rows.
--- This supports reliable campaign-level reporting.
-
-
-
--- 4.2 — LEFT JOIN / Preserve Records
--- 4.2.1 — Left Join Marketing Facts with Dimension Records
--- Task: Keep all marketing observations during a join.
--- (Keep every observation even without a campaign match.)
-
-SELECT TOP 10
-    F.Marketing_Performance_ID,
-    F.Campaign_ID,
-    C.Campaign_Name
-FROM Fact_Marketing_Staging AS F
-LEFT JOIN Dim_Campaign_Staging AS C
-    ON F.Campaign_ID = C.Campaign_ID
-ORDER BY F.Marketing_Performance_ID;
-
--- What is this table telling the business?
--- LEFT JOIN keeps all marketing observations, even if
--- campaign information is missing, preventing records
--- from disappearing during campaign analysis.
-
-
-
--- 4.2 — LEFT JOIN / Preserve Records
--- 4.2.2 — Identify Unmatched Dimension Keys
--- Task: Find observations without campaign matches.
--- (Find marketing observations with missing campaigns.)
-
-SELECT
-    F.Marketing_Performance_ID,
-    F.Campaign_ID
-FROM Fact_Marketing_Staging AS F
-LEFT JOIN Dim_Campaign_Staging AS C
-    ON F.Campaign_ID = C.Campaign_ID
-WHERE C.Campaign_ID IS NULL
-ORDER BY F.Marketing_Performance_ID;
-
--- What is this table telling the business?
--- It identifies marketing observations that cannot be
--- linked to a campaign, helping prevent incomplete
--- campaign-level reporting.
-
-
-
--- 4.2 — LEFT JOIN / Preserve Records
--- 4.2.3 — Classify Missing Relationships
--- Task: Label matched and unmatched campaign records.
--- (Show whether each observation has a valid campaign.)
-
-SELECT
-    F.Marketing_Performance_ID,
-    F.Campaign_ID,
-    CASE
-        WHEN C.Campaign_ID IS NULL
-        THEN 'Missing Campaign'
+        WHEN c.Campaign_ID IS NULL THEN 'Missing Campaign'
         ELSE 'Matched Campaign'
-    END AS Campaign_Match_Status
-FROM Fact_Marketing_Staging AS F
-LEFT JOIN Dim_Campaign_Staging AS C
-    ON F.Campaign_ID = C.Campaign_ID
-ORDER BY F.Marketing_Performance_ID;
+    END AS Match_Status,
+    COUNT(*) AS Total_Rows
+FROM Fact_Marketing_Staging AS f
+LEFT JOIN Dim_Campaign_Staging AS c
+    ON f.Campaign_ID = c.Campaign_ID
+GROUP BY
+    CASE
+        WHEN c.Campaign_ID IS NULL THEN 'Missing Campaign'
+        ELSE 'Matched Campaign'
+    END;
 
--- What is this table telling the business?
--- It shows whether each marketing observation has
--- valid campaign information, helping the business
--- identify any records requiring investigation.
+-- FINDING: All 10,000 rows are matched, so INNER JOIN is safe from here on.
 
--- A marketing observation has valid campaign information
--- when its Campaign_ID in Fact_Marketing_Staging
--- matches an existing Campaign_ID in Dim_Campaign_Staging.
--- The Campaign_ID must exist in BOTH tables.
+-- 4.2.2 Look the other way: is there anything that was never used?
+-- Now the lookup table is on the left. A NULL means no marketing row ever used it.
+SELECT s.CustomerSegment_ID, s.Behaviour_Segment, s.Gender, s.Age_Group
+FROM Dim_CustomerSegment_Staging AS s
+LEFT JOIN Fact_Marketing_Staging AS f
+    ON s.CustomerSegment_ID = f.CustomerSegment_ID
+WHERE f.CustomerSegment_ID IS NULL;
+
+-- FINDING: One audience group was never used: number 49 (Hardcore, Undisclosed, 45+).
+--          That's why the segment view in 7.2.6 has 60 rows and not 61.
 
 
+-- ------------------------------------------------------------
+-- 4.3 MULTIPLE JOINS / ONE CLEAN TABLE
+-- ------------------------------------------------------------
 
--- 4.2 — LEFT JOIN / Preserve Records
--- 4.2.4 — Verify Whether Source Fact Records Were Preserved
--- Task: Check if the LEFT JOIN preserved all observations.
--- (Make sure no marketing observations disappeared or multiplied.)
+-- 4.3.1 Build the clean table
+-- Joins the marketing rows to all five lookup tables once, so we never repeat these joins again.
+DROP TABLE IF EXISTS Marketing_Clean;
 
 SELECT
-    COUNT(*) AS Total_Observations_After_Left_Join,
-    COUNT(DISTINCT F.Marketing_Performance_ID)
-        AS Unique_Observations_After_Left_Join
-FROM Fact_Marketing_Staging AS F
-LEFT JOIN Dim_Campaign_Staging AS C
-    ON F.Campaign_ID = C.Campaign_ID;
+    f.Marketing_Performance_ID,
+    d.Full_Date,
+    d.Year,
+    d.Quarter,
+    d.Month,
+    d.Day_Name,
+    c.Campaign_ID,
+    c.Campaign_Name,
+    c.Campaign_Type,
+    c.Marketing_Channel,
+    g.Country_ID,
+    g.City,
+    g.Region,
+    p.Platform_ID,
+    p.Platform_Name,
+    s.CustomerSegment_ID,
+    s.Behaviour_Segment,
+    s.Gender,
+    s.Age_Group,
+    f.Impressions,
+    f.Clicks,
+    f.Installs,
+    f.Attributed_Registrations AS Registrations,
+    f.Waitlist_Signups,
+    f.Ad_Spend,
+    f.Cost_Per_Click,
+    f.Cost_Per_Install,
+    f.Cost_Per_Acquisition
+INTO Marketing_Clean
+FROM Fact_Marketing_Staging AS f
+INNER JOIN Dim_Date_Staging AS d
+    ON f.Date_ID = d.Date_ID
+INNER JOIN Dim_Campaign_Staging AS c
+    ON f.Campaign_ID = c.Campaign_ID
+INNER JOIN Dim_Geography_Staging AS g
+    ON f.Country_ID = g.Country_ID
+INNER JOIN Dim_Platform_Staging AS p
+    ON f.Platform_ID = p.Platform_ID
+INNER JOIN Dim_CustomerSegment_Staging AS s
+    ON f.CustomerSegment_ID = s.CustomerSegment_ID;
+GO
 
--- What is this table telling the business?
--- If both counts equal 10,000, all marketing observations
--- were preserved exactly once, supporting reliable reporting.
-
-
-
--- 4.3 — Multiple JOINs / Unified Dataset
--- 4.3.1 — Join Campaign Attributes
--- Task: Add campaign details to marketing observations.
--- (See which campaign produced each marketing result.)
-
-SELECT TOP 10
-    F.Marketing_Performance_ID,
-    F.Campaign_ID,
-    C.Campaign_Name,
-    C.Campaign_Type,
-    C.Marketing_Channel,
-    F.Impressions,
-    F.Clicks,
-    F.Installs,
-    F.Ad_Spend
-FROM Fact_Marketing_Staging AS F
-LEFT JOIN Dim_Campaign_Staging AS C
-    ON F.Campaign_ID = C.Campaign_ID
-ORDER BY F.Marketing_Performance_ID;
-
--- What is this table telling the business?
--- It connects marketing results to campaign details,
--- allowing the business to identify which campaigns
--- generated impressions, clicks, installs and ad spend.
---
--- Each marketing observation has a valid campaign
--- because its Campaign_ID matches an existing ID
--- in Dim_Campaign_Staging.
-
-
-
--- 4.3 — Multiple JOINs / Unified Dataset
--- 4.3.2 — Join Geographic Attributes
--- Task: Add geographic details to marketing observations.
--- (Find which city belongs to each marketing result.)
-
-SELECT TOP 10
-    F.Marketing_Performance_ID,
-    F.Campaign_ID,
-    C.Campaign_Name,
-    F.Country_ID,
-    G.City,
-    G.Region,
-    F.Impressions,
-    F.Clicks,
-    F.Installs,
-    F.Ad_Spend
-FROM Fact_Marketing_Staging AS F
-LEFT JOIN Dim_Campaign_Staging AS C
-    ON F.Campaign_ID = C.Campaign_ID
-LEFT JOIN Dim_Geography_Staging AS G
-    ON F.Country_ID = G.Country_ID
-ORDER BY F.Marketing_Performance_ID;
-
--- What is this table telling the business?
--- It connects campaign performance to geographic markets.
--- The business can identify which cities generated
--- marketing activity and compare regional performance.
-
--- 4.3 — Multiple JOINs / Unified Dataset
--- 4.3.3 — Join Platform and Customer Segment Attributes
--- Task: Add platform and customer segment information.
--- (See the device and audience linked to each observation.)
-
-SELECT TOP 10
-    F.Marketing_Performance_ID,
-    C.Campaign_Name,
-    G.City,
-    P.Platform_Name,
-    P.Device_Type,
-    S.Behaviour_Segment,
-    S.Gender,
-    S.Age_Group,
-    F.Installs
-FROM Fact_Marketing_Staging AS F
-LEFT JOIN Dim_Campaign_Staging AS C
-    ON F.Campaign_ID = C.Campaign_ID
-LEFT JOIN Dim_Geography_Staging AS G
-    ON F.Country_ID = G.Country_ID
-LEFT JOIN Dim_Platform_Staging AS P
-    ON F.Platform_ID = P.Platform_ID
-LEFT JOIN Dim_CustomerSegment_Staging AS S
-    ON F.CustomerSegment_ID = S.CustomerSegment_ID
-ORDER BY F.Marketing_Performance_ID;
-
--- What is this table telling the business?
--- It connects campaign performance to city, platform
--- and audience segment information.
--- This helps the business compare which devices and
--- customer groups are associated with more installs.
-
-
--- 4.3 — Multiple JOINs / Unified Dataset
--- 4.3.4 — Join Date Attributes
--- Task: Add calendar information to marketing observations.
--- (Find the date, month and quarter of each result.)
-
-SELECT TOP 10
-    F.Marketing_Performance_ID,
-    C.Campaign_Name,
-    G.City,
-    P.Platform_Name,
-    D.Full_Date,
-    D.Year,
-    D.Quarter,
-    D.Month,
-    F.Installs
-FROM Fact_Marketing_Staging AS F
-LEFT JOIN Dim_Campaign_Staging AS C
-    ON F.Campaign_ID = C.Campaign_ID
-LEFT JOIN Dim_Geography_Staging AS G
-    ON F.Country_ID = G.Country_ID
-LEFT JOIN Dim_Platform_Staging AS P
-    ON F.Platform_ID = P.Platform_ID
-LEFT JOIN Dim_Date_Staging AS D
-    ON F.Date_ID = D.Date_ID
-ORDER BY F.Marketing_Performance_ID;
-
--- What is this table telling the business?
--- It connects marketing observations to calendar dates,
--- allowing Midnight Arcade to analyse campaign activity
--- by day, month, quarter and year.
-
-
-
-
--- 4.3 — Multiple JOINs / Unified Dataset
--- 4.3.5 — Build a Readable CTE for Combined Dataset
--- Task: Combine marketing facts with all five dimensions.
--- (Create one readable dataset for marketing analysis.)
-
-WITH Unified_Marketing AS
-(
-    SELECT
-        F.Marketing_Performance_ID,
-        D.Full_Date,
-        D.Year,
-        D.Quarter,
-        D.Month,
-        C.Campaign_Name,
-        C.Campaign_Type,
-        C.Marketing_Channel,
-        G.City,
-        G.Region,
-        P.Platform_Name,
-        S.Behaviour_Segment,
-        S.Gender,
-        S.Age_Group,
-        F.Impressions,
-        F.Clicks,
-        F.Installs,
-        F.Attributed_Registrations,
-        F.Ad_Spend
-    FROM Fact_Marketing_Staging AS F
-    LEFT JOIN Dim_Campaign_Staging AS C
-        ON F.Campaign_ID = C.Campaign_ID
-    LEFT JOIN Dim_Geography_Staging AS G
-        ON F.Country_ID = G.Country_ID
-    LEFT JOIN Dim_Platform_Staging AS P
-        ON F.Platform_ID = P.Platform_ID
-    LEFT JOIN Dim_CustomerSegment_Staging AS S
-        ON F.CustomerSegment_ID = S.CustomerSegment_ID
-    LEFT JOIN Dim_Date_Staging AS D
-        ON F.Date_ID = D.Date_ID
-)
+-- 4.3.2 Look at it
+-- One row should now read like a sentence: when, which ad, where, which phone, who, and what happened.
 SELECT TOP 10 *
-FROM Unified_Marketing
+FROM Marketing_Clean
 ORDER BY Marketing_Performance_ID;
 
--- What is this table telling the business?
--- Each observation now contains campaign, location,
--- platform, audience and date information alongside
--- marketing results such as clicks, installs and spend.
---
--- This gives Midnight Arcade one combined dataset
--- for analysing marketing performance across dimensions.
-
-
-
--- 4.3 — Multiple JOINs / Unified Dataset
--- 4.3.6 — Validate One-Row-Per-Source-Fact Grain
--- Task: Verify every source observation appears once.
--- (Check that five joins did not lose or duplicate rows.)
-
-WITH Unified_Marketing AS
-(
-    SELECT
-        F.Marketing_Performance_ID
-    FROM Fact_Marketing_Staging AS F
-    LEFT JOIN Dim_Campaign_Staging AS C
-        ON F.Campaign_ID = C.Campaign_ID
-    LEFT JOIN Dim_Geography_Staging AS G
-        ON F.Country_ID = G.Country_ID
-    LEFT JOIN Dim_Platform_Staging AS P
-        ON F.Platform_ID = P.Platform_ID
-    LEFT JOIN Dim_CustomerSegment_Staging AS S
-        ON F.CustomerSegment_ID = S.CustomerSegment_ID
-    LEFT JOIN Dim_Date_Staging AS D
-        ON F.Date_ID = D.Date_ID
-)
-SELECT
-    COUNT(*) AS Total_Joined_Observations,
-    COUNT(DISTINCT Marketing_Performance_ID)
-        AS Unique_Joined_Observations
-FROM Unified_Marketing;
-
--- What is this table telling the business?
--- If both counts equal 10,000, all marketing observations
--- have been preserved exactly once after five joins.
--- This prevents inflated clicks, installs and ad spend
--- caused by accidental duplicate records.
-
-
-
-
--- 4.3 — Multiple JOINs / Unified Dataset
--- 4.3.6 — Validate One-Row-Per-Source-Fact Grain
--- Task: Verify every source observation appears once.
--- (Check that five joins did not lose or duplicate rows.)
-
-WITH Unified_Marketing AS
-(
-    SELECT
-        F.Marketing_Performance_ID
-    FROM Fact_Marketing_Staging AS F
-    LEFT JOIN Dim_Campaign_Staging AS C
-        ON F.Campaign_ID = C.Campaign_ID
-    LEFT JOIN Dim_Geography_Staging AS G
-        ON F.Country_ID = G.Country_ID
-    LEFT JOIN Dim_Platform_Staging AS P
-        ON F.Platform_ID = P.Platform_ID
-    LEFT JOIN Dim_CustomerSegment_Staging AS S
-        ON F.CustomerSegment_ID = S.CustomerSegment_ID
-    LEFT JOIN Dim_Date_Staging AS D
-        ON F.Date_ID = D.Date_ID
-)
-SELECT
-    COUNT(*) AS Total_Joined_Observations,
-    COUNT(DISTINCT Marketing_Performance_ID)
-        AS Unique_Joined_Observations
-FROM Unified_Marketing;
-
--- What is this table telling the business?
--- If both counts equal 10,000, all marketing observations
--- have been preserved exactly once after five joins.
--- This prevents inflated clicks, installs and ad spend
--- caused by accidental duplicate records.
-
-
-
--- 4.4 — UNION / UNION ALL
--- 4.4.1 — Prepare Compatible Marketing Subsets
--- Task: Prepare two compatible platform datasets.
--- (Separate Android and iOS using the same columns.)
-
-SELECT
-    Marketing_Performance_ID,
-    Platform_ID,
-    Impressions,
-    Clicks,
-    Installs,
-    Ad_Spend
+-- 4.3.3 Check it against the staging table
+-- Both lines must be the same. If the joins copied rows, the totals would be too big.
+SELECT 'Before joins' AS Which_Table,
+       COUNT(*) AS Total_Rows,
+       COUNT(DISTINCT Marketing_Performance_ID) AS Different_Records,
+       SUM(Impressions) AS Total_Impressions,
+       SUM(Clicks) AS Total_Clicks,
+       SUM(Installs) AS Total_Installs,
+       SUM(Attributed_Registrations) AS Total_Registrations,
+       ROUND(SUM(Ad_Spend), 2) AS Total_Ad_Spend
 FROM Fact_Marketing_Staging
-WHERE Platform_ID = 1;
-
-SELECT
-    Marketing_Performance_ID,
-    Platform_ID,
-    Impressions,
-    Clicks,
-    Installs,
-    Ad_Spend
-FROM Fact_Marketing_Staging
-WHERE Platform_ID = 2;
-
--- What is this table telling the business?
--- Marketing observations can be separated by platform
--- while retaining identical columns and data types.
--- This prepares Android and iOS datasets for combining
--- and comparing their marketing performance.
-
-
-
--- 4.4 — UNION / UNION ALL
--- 4.4.2 — Combine Subsets Using UNION ALL
--- Task: Combine both platform datasets into one.
--- (Stack the two sets of marketing observations together.)
-
-SELECT
-    Marketing_Performance_ID,
-    Platform_ID,
-    Impressions,
-    Clicks,
-    Installs,
-    Ad_Spend
-FROM Fact_Marketing_Staging
-WHERE Platform_ID = 1
-
 UNION ALL
+SELECT 'After joins',
+       COUNT(*),
+       COUNT(DISTINCT Marketing_Performance_ID),
+       SUM(Impressions),
+       SUM(Clicks),
+       SUM(Installs),
+       SUM(Registrations),
+       ROUND(SUM(Ad_Spend), 2)
+FROM Marketing_Clean;
 
-SELECT
-    Marketing_Performance_ID,
-    Platform_ID,
-    Impressions,
-    Clicks,
-    Installs,
-    Ad_Spend
-FROM Fact_Marketing_Staging
-WHERE Platform_ID = 2;
-
--- What is this table telling the business?
--- UNION ALL stacks both platform datasets together.
--- It retains every observation without eliminating
--- duplicate-looking rows.
--- This allows combined analysis across both platforms.
-
--- 4.4 — UNION / UNION ALL
--- 4.4.3 — Compare with UNION When Distinct-Row Behaviour Matters
--- Task: Compare UNION with the previous UNION ALL.
--- (See what happens when SQL removes duplicate rows.)
-
-SELECT
-    Marketing_Performance_ID,
-    Platform_ID,
-    Impressions,
-    Clicks,
-    Installs,
-    Ad_Spend
-FROM Fact_Marketing_Staging
-WHERE Platform_ID = 1
-
-UNION
-
-SELECT
-    Marketing_Performance_ID,
-    Platform_ID,
-    Impressions,
-    Clicks,
-    Installs,
-    Ad_Spend
-FROM Fact_Marketing_Staging
-WHERE Platform_ID = 2;
-
--- What is this table telling the business?
--- UNION combines both platform datasets but removes
--- rows that are completely identical across all columns.
---
--- Because Marketing_Performance_ID is unique, we expect
--- all 10,000 observations to remain in this example.
--- UNION ALL would retain duplicates if they existed.
+-- FINDING: Both lines match: 10,000 rows and 10,000 different records, so all five joins kept every row exactly once.
 
 
+-- ------------------------------------------------------------
+-- 4.4 UNION / UNION ALL
+-- ------------------------------------------------------------
 
--- 4.4 — UNION / UNION ALL
--- 4.4.4 — Verify Row Counts and Duplicate Expectations
--- Task: Compare UNION ALL and UNION row counts.
--- (Check whether combining platforms removed any records.)
-
-WITH Platform_Data AS
-(
-    SELECT Marketing_Performance_ID, Platform_ID
-    FROM Fact_Marketing_Staging
-    WHERE Platform_ID = 1
-
+-- 4.4.1 Stack iOS and Android, keeping every row
+-- UNION ALL puts one result under the other and removes nothing.
+WITH Both_Platforms AS (
+    SELECT Campaign_Name, Installs, Platform_Name
+    FROM Marketing_Clean
+    WHERE Platform_Name = 'iOS'
     UNION ALL
-
-    SELECT Marketing_Performance_ID, Platform_ID
-    FROM Fact_Marketing_Staging
-    WHERE Platform_ID = 2
+    SELECT Campaign_Name, Installs, Platform_Name
+    FROM Marketing_Clean
+    WHERE Platform_Name = 'Android'
 )
-SELECT
-    COUNT(*) AS Total_Union_All_Rows,
-    COUNT(DISTINCT Marketing_Performance_ID)
-        AS Unique_Marketing_Observations,
-    COUNT(*) - COUNT(DISTINCT Marketing_Performance_ID)
-        AS Duplicate_Observation_IDs
-FROM Platform_Data;
+SELECT 'UNION ALL' AS Method, COUNT(*) AS Total_Rows, SUM(Installs) AS Total_Installs
+FROM Both_Platforms;
 
--- What is this table telling the business?
--- It checks whether combining the two platforms
--- preserves every unique marketing observation.
---
--- Expected: 10,000 total rows, 10,000 unique IDs,
--- and zero duplicate observation IDs.
--- This supports accurate marketing performance totals.
+-- 4.4.2 Do the same with UNION
+-- UNION removes rows that look the same, so real activity disappears.
+WITH Both_Platforms AS (
+    SELECT Campaign_Name, Installs, Platform_Name
+    FROM Marketing_Clean
+    WHERE Platform_Name = 'iOS'
+    UNION
+    SELECT Campaign_Name, Installs, Platform_Name
+    FROM Marketing_Clean
+    WHERE Platform_Name = 'Android'
+)
+SELECT 'UNION' AS Method, COUNT(*) AS Total_Rows, SUM(Installs) AS Total_Installs
+FROM Both_Platforms;
+
+-- FINDING: UNION ALL keeps 10,000 rows and 7,887 installs. UNION keeps 182 rows and 624 installs.
+--          Using UNION here would lose 92% of the installs without any error message.
 
 
+-- ------------------------------------------------------------
+-- 4.5 CASE WHEN / MAKE NEW CATEGORIES
+-- ------------------------------------------------------------
 
--- 4.5 — CASE WHEN / Derived Categories
--- 4.5.1 — Define Performance Classification Rules
--- Task: Examine installs before defining categories.
--- (See how many observations generated each install count.)
-
-SELECT
-    Installs,
-    COUNT(*) AS Total_Observations
-FROM Fact_Marketing_Staging
+-- 4.5.1 See how installs are spread before choosing groups
+-- Look first, then decide where to draw the lines.
+SELECT Installs, COUNT(*) AS Total_Rows
+FROM Marketing_Clean
 GROUP BY Installs
 ORDER BY Installs;
 
--- What is this table telling the business?
--- It shows how frequently each install count occurs.
--- The business can use this distribution to define
--- meaningful observation-level performance categories.
---
--- These categories describe individual marketing
--- observations, NOT overall campaign performance.
-
-
-
--- 4.5 — CASE WHEN / Derived Categories
--- 4.5.2 — Create Derived Categories
--- Task: Classify observations based on install counts.
--- (Give each observation a performance category.)
-
-SELECT
-    Marketing_Performance_ID,
-    Installs,
-    CASE
-        WHEN Installs = 0
-            THEN 'No Installs'
-        WHEN Installs BETWEEN 1 AND 2
-            THEN 'Low Installs'
-        WHEN Installs BETWEEN 3 AND 4
-            THEN 'Moderate Installs'
-        WHEN Installs >= 5
-            THEN 'High Installs'
-        ELSE 'Unclassified'
-    END AS Install_Performance_Category
-FROM Fact_Marketing_Staging
-ORDER BY Marketing_Performance_ID;
-
--- What is this table telling the business?
--- Each marketing observation is classified according
--- to the number of installs it generated.
---
--- This helps Midnight Arcade distinguish observations
--- with no installs from those generating more installs.
--- These labels do not measure overall campaign success.
-
-
-
--- 4.5 — CASE WHEN / Derived Categories
--- 4.5.3 — Count Records by Derived Category
--- Task: Count observations in each performance category.
--- (Turn 10,000 observations into four summary rows.)
-
-WITH Install_Categories AS
-(
+-- 4.5.2 Put every row in a group and count the groups
+-- ELSE catches anything the rules missed, so a gap would show up as 'Unclassified'.
+WITH Install_Groups AS (
     SELECT
-        CASE
-            WHEN Installs = 0
-                THEN 'No Installs'
-            WHEN Installs BETWEEN 1 AND 2
-                THEN 'Low Installs'
-            WHEN Installs BETWEEN 3 AND 4
-                THEN 'Moderate Installs'
-            WHEN Installs >= 5
-                THEN 'High Installs'
-            ELSE 'Unclassified'
-        END AS Install_Performance_Category
-    FROM Fact_Marketing_Staging
-)
-SELECT
-    Install_Performance_Category,
-    COUNT(*) AS Total_Observations
-FROM Install_Categories
-GROUP BY Install_Performance_Category
-ORDER BY Total_Observations DESC;
-
--- What is this table telling the business?
--- It shows how marketing observations are distributed
--- across the four install-performance categories.
---
--- The business can identify how common zero-install
--- observations are compared with higher-install ones.
--- These categories are not campaign success ratings.
-
-
-
--- 4.5 — CASE WHEN / Derived Categories
--- 4.5.4 — Verify Classification Coverage
--- Task: Check whether all observations were classified.
--- (Make sure no observation was missed.)
-
-WITH Install_Categories AS
-(
-    SELECT
-        Marketing_Performance_ID,
-        CASE
-            WHEN Installs = 0
-                THEN 'No Installs'
-            WHEN Installs BETWEEN 1 AND 2
-                THEN 'Low Installs'
-            WHEN Installs BETWEEN 3 AND 4
-                THEN 'Moderate Installs'
-            WHEN Installs >= 5
-                THEN 'High Installs'
-            ELSE 'Unclassified'
-        END AS Install_Performance_Category
-    FROM Fact_Marketing_Staging
-)
-SELECT
-    COUNT(*) AS Total_Observations,
-    COUNT(DISTINCT Marketing_Performance_ID)
-        AS Unique_Observations,
-    SUM(CASE
-        WHEN Install_Performance_Category = 'Unclassified'
-        THEN 1 ELSE 0
-    END) AS Unclassified_Observations
-FROM Install_Categories;
-
--- What is this table telling the business?
--- It verifies whether all 10,000 marketing observations
--- were assigned a valid install-performance category.
---
--- Zero unclassified observations means the rules
--- cover every observation in the marketing dataset.
-
-
-
--- 4.6 — CTE + Calculated Metrics
--- 4.6.1 — Calculate Click-Through Rate
--- Task: Calculate the overall marketing CTR.
--- (Find what percentage of ad views became clicks.)
-
-WITH Marketing_Totals AS
-(
-    SELECT
-        SUM(Impressions) AS Total_Impressions,
-        SUM(Clicks) AS Total_Clicks
-    FROM Fact_Marketing_Staging
-)
-SELECT
-    Total_Impressions,
-    Total_Clicks,
-    ROUND(
-        100.0 * Total_Clicks /
-        NULLIF(Total_Impressions, 0), 2
-    ) AS Overall_CTR_Percent
-FROM Marketing_Totals;
-
--- What is this table telling the business?
--- CTR measures how often an advertising impression
--- results in a click across the entire dataset.
---
--- A higher CTR generally indicates stronger engagement,
--- but does not necessarily mean more installs or profit.
---
--- NULLIF prevents division by zero.
---
-
-
--- 4.6 — CTE + Calculated Metrics
--- 4.6.2 — Calculate Click-to-Install Conversion Rate
--- Task: Calculate the overall click-to-install rate.
--- (Find what percentage of clicks became installs.)
-
-WITH Marketing_Totals AS
-(
-    SELECT
-        SUM(Clicks) AS Total_Clicks,
-        SUM(Installs) AS Total_Installs
-    FROM Fact_Marketing_Staging
-)
-SELECT
-    Total_Clicks,
-    Total_Installs,
-    ROUND(
-        100.0 * Total_Installs /
-        NULLIF(Total_Clicks, 0), 2
-    ) AS Click_To_Install_Rate_Percent
-FROM Marketing_Totals;
-
--- What is this table telling the business?
--- It measures how effectively advertising clicks
--- turn into app installs across the entire dataset.
---
--- It helps identify potential conversion friction
--- between clicking an ad and installing the game.
--- NULLIF prevents division by zero.
-
-
-
--- 4.6 — CTE + Calculated Metrics
--- 4.6.3 — Calculate Install-to-Registration Conversion Rate
--- Task: Calculate the install-to-registration rate.
--- (Find what percentage of installs became registrations.)
-
-WITH Marketing_Totals AS
-(
-    SELECT
-        SUM(Installs) AS Total_Installs,
-        SUM(Attributed_Registrations)
-            AS Total_Registrations
-    FROM Fact_Marketing_Staging
-)
-SELECT
-    Total_Installs,
-    Total_Registrations,
-    ROUND(
-        100.0 * Total_Registrations /
-        NULLIF(Total_Installs, 0), 2
-    ) AS Install_To_Registration_Rate_Percent
-FROM Marketing_Totals;
-
--- What is this table telling the business?
--- It measures how effectively app installs turn
--- into registrations across the entire dataset.
---
--- A lower rate may indicate onboarding friction.
--- NULLIF prevents division by zero.
-
-
-
--- 4.6 — CTE + Calculated Metrics
--- 4.6.4 — Calculate Cost Per Install
--- Task: Calculate overall advertising cost per install.
--- (Find how much each install costs on average.)
-
-WITH Marketing_Totals AS
-(
-    SELECT
-        SUM(Ad_Spend) AS Total_Ad_Spend,
-        SUM(Installs) AS Total_Installs
-    FROM Fact_Marketing_Staging
-)
-SELECT
-    Total_Ad_Spend,
-    Total_Installs,
-    ROUND(
-        Total_Ad_Spend /
-        NULLIF(Total_Installs, 0), 2
-    ) AS Cost_Per_Install
-FROM Marketing_Totals;
-
--- What is this table telling the business?
--- CPI measures average advertising spend per install
--- across all marketing observations.
---
--- Lower CPI generally indicates greater cost efficiency,
--- but campaign objectives and install quality also matter.
--- NULLIF prevents division by zero.
-
-
-
--- 4.6 — CTE + Calculated Metrics
--- 4.6.5 — Calculate Cost Per Registration
--- Task: Calculate overall advertising cost per registration.
--- (Find how much each registration costs on average.)
-
-WITH Marketing_Totals AS
-(
-    SELECT
-        SUM(Ad_Spend) AS Total_Ad_Spend,
-        SUM(Attributed_Registrations)
-            AS Total_Registrations
-    FROM Fact_Marketing_Staging
-)
-SELECT
-    Total_Ad_Spend,
-    Total_Registrations,
-    ROUND(
-        Total_Ad_Spend /
-        NULLIF(Total_Registrations, 0), 2
-    ) AS Cost_Per_Registration
-FROM Marketing_Totals;
-
--- What is this table telling the business?
--- CPR measures average advertising spend required
--- to generate one registration.
---
--- It helps Midnight Arcade assess acquisition costs
--- further down the marketing conversion funnel.
--- NULLIF prevents division by zero.
-
-
-
--- 4.6 — CTE + Calculated Metrics
--- 4.6.6 — Handle Zero Denominators with NULLIF
--- Task: Calculate CPI safely for zero-install groups.
--- (Avoid dividing money by zero installs.)
-
-WITH Install_Groups AS
-(
-    SELECT
-        CASE
-            WHEN Installs = 0 THEN 'Zero Installs'
-            ELSE 'One or More Installs'
-        END AS Install_Group,
         Installs,
-        Ad_Spend
-    FROM Fact_Marketing_Staging
+        Ad_Spend,
+        CASE
+            WHEN Installs = 0 THEN 'No Installs'
+            WHEN Installs BETWEEN 1 AND 2 THEN 'Low Installs'
+            WHEN Installs BETWEEN 3 AND 4 THEN 'Moderate Installs'
+            WHEN Installs >= 5 THEN 'High Installs'
+            ELSE 'Unclassified'
+        END AS Install_Group
+    FROM Marketing_Clean
 )
 SELECT
     Install_Group,
-    COUNT(*) AS Total_Observations,
+    COUNT(*) AS Total_Rows,
     SUM(Installs) AS Total_Installs,
-    SUM(Ad_Spend) AS Total_Ad_Spend,
-    ROUND(
-        SUM(Ad_Spend) /
-        NULLIF(SUM(Installs), 0), 2
-    ) AS Cost_Per_Install
+    ROUND(SUM(Ad_Spend), 2) AS Total_Ad_Spend
 FROM Install_Groups
 GROUP BY Install_Group
-ORDER BY Total_Installs;
+ORDER BY Total_Rows DESC;
 
--- What is this table telling the business?
--- It separates observations with zero installs
--- from observations that generated installs.
---
--- NULLIF changes a zero denominator into NULL,
--- preventing a division-by-zero error.
---
--- Zero-install observations may still incur ad spend.
--- Their CPI is undefined, not zero.
+-- FINDING: 5,489 rows brought no installs and cost A$15,689.48. That's 47% of the money.
+--          Nothing is 'Unclassified', so the rules cover every row.
 
 
+-- ------------------------------------------------------------
+-- 4.6 KPIs AND NULLIF
+-- ------------------------------------------------------------
 
--- 4.6 — CTE + Calculated Metrics
--- 4.6.7 — Verify Calculation Accuracy at Intended Reporting Grain
--- Task: Reconcile overall marketing totals and KPIs.
--- (Check that all 10,000 observations give correct totals.)
-
-WITH Marketing_Totals AS
-(
+-- 4.6.1 Build the five KPIs
+-- CTR                 = out of 100 views, how many clicked
+-- Install rate        = out of 100 clicks, how many installed
+-- Registration rate   = out of 100 installs, how many signed up
+-- Cost per install    = dollars spent for one install
+-- Cost per sign-up    = dollars spent for one registration
+WITH Totals AS (
     SELECT
-        COUNT(*) AS Total_Observations,
         SUM(Impressions) AS Total_Impressions,
         SUM(Clicks) AS Total_Clicks,
         SUM(Installs) AS Total_Installs,
-        SUM(Attributed_Registrations)
-            AS Total_Registrations,
+        SUM(Registrations) AS Total_Registrations,
         SUM(Ad_Spend) AS Total_Ad_Spend
-    FROM Fact_Marketing_Staging
+    FROM Marketing_Clean
 )
 SELECT
-    Total_Observations,
-    Total_Impressions,
-    Total_Clicks,
-    Total_Installs,
-    Total_Registrations,
-    Total_Ad_Spend,
-    ROUND(
-        100.0 * Total_Clicks /
-        NULLIF(Total_Impressions, 0), 2
-    ) AS CTR_Percent,
-    ROUND(
-        100.0 * Total_Installs /
-        NULLIF(Total_Clicks, 0), 2
-    ) AS Click_To_Install_Percent,
-    ROUND(
-        100.0 * Total_Registrations /
-        NULLIF(Total_Installs, 0), 2
-    ) AS Install_To_Registration_Percent,
-    ROUND(
-        Total_Ad_Spend /
-        NULLIF(Total_Installs, 0), 2
-    ) AS CPI,
-    ROUND(
-        Total_Ad_Spend /
-        NULLIF(Total_Registrations, 0), 2
-    ) AS CPR
-FROM Marketing_Totals;
+    ROUND(100.0 * Total_Clicks / NULLIF(Total_Impressions, 0), 2) AS CTR_Percent,
+    ROUND(100.0 * Total_Installs / NULLIF(Total_Clicks, 0), 2) AS Install_Rate_Percent,
+    ROUND(100.0 * Total_Registrations / NULLIF(Total_Installs, 0), 2) AS Registration_Rate_Percent,
+    ROUND(Total_Ad_Spend / NULLIF(Total_Installs, 0), 2) AS Cost_Per_Install,
+    ROUND(Total_Ad_Spend / NULLIF(Total_Registrations, 0), 2) AS Cost_Per_Registration
+FROM Totals;
 
--- What is this table telling the business?
--- It confirms that marketing totals and KPI calculations
--- reconcile at the overall dataset reporting grain.
---
--- The results should match our previously verified KPIs.
--- This ensures consistent figures for client reporting.
+-- FINDING: CTR 2.24%, install rate 16.86%, registration rate 71.66%, A$4.24 per install, A$5.92 per sign-up.
+--          Most people are lost between the click and the install.
 
--- 4.7 — CTE + Multidimensional Aggregation
--- 4.7.1 — Aggregate by Campaign and City
--- Task: Summarise installs and spending by campaign and city.
--- (Find how each campaign performs in each city.)
-
-WITH Campaign_City_Data AS
-(
-    SELECT
-        f.Campaign_ID,
-        c.Campaign_Name,
-        f.Country_ID,
-        g.City,
-        f.Installs,
-        f.Ad_Spend
-    FROM Fact_Marketing_Staging AS f
-    INNER JOIN Dim_Campaign_Staging AS c
-        ON f.Campaign_ID = c.Campaign_ID
-    INNER JOIN Dim_Geography_Staging AS g
-        ON f.Country_ID = g.Country_ID
-)
+-- 4.6.2 See why NULLIF is needed
+-- Dividing by 0 stops the query. NULLIF turns the 0 into NULL, so the answer is just empty.
 SELECT
-    Campaign_ID,
+    CASE WHEN Installs = 0 THEN 'Zero Installs' ELSE 'One or More Installs' END AS Install_Status,
+    COUNT(*) AS Total_Rows,
+    ROUND(SUM(Ad_Spend), 2) AS Total_Ad_Spend,
+    SUM(Installs) AS Total_Installs,
+    ROUND(SUM(Ad_Spend) / NULLIF(SUM(Installs), 0), 2) AS Cost_Per_Install
+FROM Marketing_Clean
+GROUP BY CASE WHEN Installs = 0 THEN 'Zero Installs' ELSE 'One or More Installs' END;
+
+-- FINDING: The zero-install rows show NULL and not an error.
+
+-- 4.6.3 See the classic mistake: averaging the averages
+-- AVG(Cost_Per_Install) ignores every row with no install, so it hides the money that brought nobody.
+SELECT
+    ROUND(AVG(Cost_Per_Install), 2) AS Wrong_Average_Of_Rows,
+    ROUND(SUM(Ad_Spend) / NULLIF(SUM(Installs), 0), 2) AS Right_Total_Divided_By_Total
+FROM Marketing_Clean;
+
+-- FINDING: Averaging the rows says A$2.74. The true cost is A$4.24. Always divide total by total.
+
+
+-- ------------------------------------------------------------
+-- 4.7 GROUP BY TWO THINGS AT ONCE
+-- ------------------------------------------------------------
+
+-- 4.7.1 Campaign by city
+-- Shows if a campaign works better in one city than another.
+SELECT
     Campaign_Name,
     City,
-    COUNT(*) AS Total_Observations,
     SUM(Installs) AS Total_Installs,
-    SUM(Ad_Spend) AS Total_Ad_Spend
-FROM Campaign_City_Data
-GROUP BY
-    Campaign_ID,
-    Campaign_Name,
-    City
-ORDER BY
-    Campaign_Name,
-    City;
+    ROUND(SUM(Ad_Spend), 2) AS Total_Ad_Spend,
+    ROUND(SUM(Ad_Spend) / NULLIF(SUM(Installs), 0), 2) AS Cost_Per_Install
+FROM Marketing_Clean
+GROUP BY Campaign_Name, City
+ORDER BY Campaign_Name, Total_Installs DESC;
 
--- What is this table telling the business?
--- It compares campaign activity across Australian cities.
---
--- The business can identify where each campaign
--- generates installs and how much advertising it costs.
---
--- Each result represents one campaign-city combination.
-
-
-
--- 4.7 — CTE + Multidimensional Aggregation
--- 4.7.2 — Aggregate by Campaign and Platform
--- Task: Summarise installs and spending by campaign and platform.
--- (Compare Android and iOS performance for each campaign.)
-
-WITH Campaign_Platform_Data AS
-(
-    SELECT
-        f.Campaign_ID,
-        c.Campaign_Name,
-        p.Platform_Name,
-        f.Installs,
-        f.Ad_Spend
-    FROM Fact_Marketing_Staging AS f
-    INNER JOIN Dim_Campaign_Staging AS c
-        ON f.Campaign_ID = c.Campaign_ID
-    INNER JOIN Dim_Platform_Staging AS p
-        ON f.Platform_ID = p.Platform_ID
-)
+-- 4.7.2 Campaign by phone
+-- Same idea, split by Android and iOS.
 SELECT
-    Campaign_ID,
     Campaign_Name,
     Platform_Name,
-    COUNT(*) AS Total_Observations,
     SUM(Installs) AS Total_Installs,
-    SUM(Ad_Spend) AS Total_Ad_Spend
-FROM Campaign_Platform_Data
-GROUP BY
-    Campaign_ID,
-    Campaign_Name,
-    Platform_Name
-ORDER BY
-    Campaign_Name,
-    Platform_Name;
+    ROUND(SUM(Ad_Spend), 2) AS Total_Ad_Spend,
+    ROUND(SUM(Ad_Spend) / NULLIF(SUM(Installs), 0), 2) AS Cost_Per_Install
+FROM Marketing_Clean
+GROUP BY Campaign_Name, Platform_Name
+ORDER BY Campaign_Name, Total_Installs DESC;
 
--- What is this table telling the business?
--- It compares each campaign's install volume and
--- advertising expenditure across Android and iOS.
---
--- The business can identify which platform generates
--- more installs within each campaign.
--- Higher install volume alone does not prove efficiency.
+-- FINDING: Cheapest pair: Google Visitor Retarget on Android, A$1.70. Dearest: YouTube Explainer on Android, A$20.76.
 
-
-
--- 4.7 — CTE + Multidimensional Aggregation
--- 4.7.3 — Aggregate by Campaign and Customer Segment
--- Task: Summarise marketing results by campaign and segment.
--- (Find which customer segments generate registrations.)
-
-WITH Campaign_Segment_Data AS
-(
+-- 4.7.3 Campaign by audience, with each audience's share
+-- PARTITION BY adds up sign-ups inside one campaign, so each campaign's shares add up to about 100%.
+WITH Campaign_Segments AS (
     SELECT
-        f.Campaign_ID,
-        c.Campaign_Name,
-        s.Behaviour_Segment,
-        f.Installs,
-        f.Attributed_Registrations
-    FROM Fact_Marketing_Staging AS f
-    INNER JOIN Dim_Campaign_Staging AS c
-        ON f.Campaign_ID = c.Campaign_ID
-    INNER JOIN Dim_CustomerSegment_Staging AS s
-        ON f.CustomerSegment_ID = s.CustomerSegment_ID
+        Campaign_Name,
+        Behaviour_Segment,
+        SUM(Installs) AS Total_Installs,
+        SUM(Registrations) AS Total_Registrations
+    FROM Marketing_Clean
+    GROUP BY Campaign_Name, Behaviour_Segment
 )
 SELECT
-    Campaign_ID,
     Campaign_Name,
     Behaviour_Segment,
-    COUNT(*) AS Total_Observations,
-    SUM(Installs) AS Total_Installs,
-    SUM(Attributed_Registrations) AS Total_Registrations
-FROM Campaign_Segment_Data
-GROUP BY
-    Campaign_ID,
-    Campaign_Name,
-    Behaviour_Segment
-ORDER BY
-    Campaign_Name,
-    Total_Registrations DESC;
-
--- What is this table telling the business?
--- It shows which behaviour segments generate installs
--- and registrations within each marketing campaign.
---
--- The business can identify segments with higher
--- registration volumes and investigate their performance.
---
--- Multiple customer segment IDs may share the same
--- behaviour segment and are grouped together here.
-
-
-
-
-/*
-IMPORTANT — OBSERVATIONS VS INSTALLS
-------------------------------------
-
-1. ONE OBSERVATION = ONE MARKETING-PERFORMANCE RECORD.
-
-   Marketing_Performance_ID identifies one record
-   in Fact_Marketing_Staging.
-
-2. INSTALLS = A NUMERIC METRIC WITHIN THAT RECORD.
-
-   A single observation can record multiple installs.
-
-   Example:
-   Marketing_Performance_ID = 100
-   Impressions = 500
-   Clicks = 40
-   Installs = 7
-
-   This represents ONE observation containing
-   SEVEN installs, not seven observations.
-
-3. WHY CAN INSTALLS EXCEED OBSERVATIONS?
-
-   COUNT(*) counts the number of records.
-
-   SUM(Installs) adds the install values
-   stored across those records.
-
-   Therefore:
-   Total_Installs > Total_Observations
-   is possible and is not automatically an error.
-
-4. BUSINESS ANALYSIS IMPLICATION
-
-   Never interpret Total_Observations as
-   the number of customers, clicks, or installs.
-
-   Always distinguish between:
-   - Record count: COUNT(*)
-   - Total impressions: SUM(Impressions)
-   - Total clicks: SUM(Clicks)
-   - Total installs: SUM(Installs)
-
-5. DATA QUALITY WARNING
-
-   Multiple installs per observation are valid
-   IF the source grain is aggregated marketing activity.
-
-   Confirm the source grain and attribution rules.
-   Check that installs are consistent with clicks
-   and that records are not duplicated.
-
-GOLDEN RULE:
-COUNT(*) measures HOW MANY RECORDS exist.
-SUM(Installs) measures HOW MANY INSTALLS occurred.
-
-These are different measurements.
-*/
-/*
-Segment Share (%) — How much of the campaign's registrations 
-came from one customer group.
-
-
-
-Segment Registrations — How many people registered from that
-customer group.
-
-
-
-Campaign Registrations — How many people registered from the 
-entire campaign.
-
-
-
-× 100 — Turns the answer into a percentage.
-
-
-*/
-
-
-
--- 4.7 — CTE + Multidimensional Aggregation
--- 4.7.4 — Calculate Comparative Shares Using Window Aggregations Where Useful
--- Task: Calculate each segment's share of campaign registrations.
--- (Find how much each segment contributes to its campaign.)
-
-WITH Campaign_Segment_Totals AS
-(
-    SELECT
-        f.Campaign_ID,
-        c.Campaign_Name,
-        s.Behaviour_Segment,
-        SUM(f.Attributed_Registrations)
-            AS Total_Registrations
-    FROM Fact_Marketing_Staging AS f
-    INNER JOIN Dim_Campaign_Staging AS c
-        ON f.Campaign_ID = c.Campaign_ID
-    INNER JOIN Dim_CustomerSegment_Staging AS s
-        ON f.CustomerSegment_ID = s.CustomerSegment_ID
-    GROUP BY
-        f.Campaign_ID,
-        c.Campaign_Name,
-        s.Behaviour_Segment
-)
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Behaviour_Segment,
-    Total_Registrations,
-    SUM(Total_Registrations) OVER(
-        PARTITION BY Campaign_ID
-    ) AS Campaign_Registrations,
-    ROUND(
-        100.0 * Total_Registrations /
-        NULLIF(
-            SUM(Total_Registrations) OVER(
-                PARTITION BY Campaign_ID
-            ), 0
-        ), 2
-    ) AS Segment_Share_Percent
-FROM Campaign_Segment_Totals
-ORDER BY
-    Campaign_Name,
-    Segment_Share_Percent DESC;
-
--- What is this table telling the business?
--- It shows how much each behaviour segment contributes
--- to the total registrations within its campaign.
---
--- PARTITION BY resets the comparison for each campaign.
--- NULLIF safely handles campaigns with zero registrations.
---
--- A higher share means a larger contribution to volume,
--- not necessarily better conversion or profitability.
-
-
-
-
--- 4.7 — CTE + Multidimensional Aggregation
--- 4.7.5 — Produce Analytical Summaries at Explicitly Stated Grains
--- Task: Create a campaign-level marketing performance summary.
--- (Compare campaigns using totals and cost-efficiency KPIs.)
-
-WITH Campaign_Totals AS
-(
-    SELECT
-        f.Campaign_ID,
-        c.Campaign_Name,
-        COUNT(*) AS Total_Observations,
-        SUM(f.Impressions) AS Total_Impressions,
-        SUM(f.Clicks) AS Total_Clicks,
-        SUM(f.Installs) AS Total_Installs,
-        SUM(f.Attributed_Registrations) AS Total_Registrations,
-        SUM(f.Ad_Spend) AS Total_Ad_Spend
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_Campaign_Staging AS c
-        ON f.Campaign_ID = c.Campaign_ID
-
-    GROUP BY
-        f.Campaign_ID,
-        c.Campaign_Name
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Total_Observations,
     Total_Installs,
     Total_Registrations,
-    Total_Ad_Spend,
+    SUM(Total_Registrations) OVER (PARTITION BY Campaign_Name) AS Campaign_Registrations,
+    ROUND(100.0 * Total_Registrations
+          / NULLIF(SUM(Total_Registrations) OVER (PARTITION BY Campaign_Name), 0), 2) AS Share_Percent
+FROM Campaign_Segments
+ORDER BY Campaign_Name, Total_Registrations DESC;
 
-    ROUND(100.0 * Total_Clicks / NULLIF(Total_Impressions, 0), 2)
-        AS CTR_Percent,
-
-    ROUND(Total_Ad_Spend / NULLIF(Total_Installs, 0), 2)
-        AS CPI,
-
-    ROUND(Total_Ad_Spend / NULLIF(Total_Registrations, 0), 2)
-        AS CPR
-
-FROM Campaign_Totals
-
-ORDER BY Total_Installs DESC;
-
-/*
-BUSINESS INTERPRETATION
-
-Each row represents ONE campaign.
-
-The CTE collects all marketing observations
-belonging to the same campaign.
-
-The final SELECT calculates:
-- CTR: Percentage of impressions generating clicks.
-- CPI: Average advertising cost per install.
-- CPR: Average advertising cost per registration.
-
-NULLIF prevents division by zero.
-*/
-
-
-
--- 4.7 — CTE + Multidimensional Aggregation
--- 4.7.5 — Produce Analytical Summaries at Explicitly Stated Grains
--- Task: Create a campaign-level marketing performance summary.
--- (Compare campaigns using totals and cost-efficiency KPIs.)
-
-WITH Campaign_Totals AS
-(
+-- 4.7.4 One full line for each campaign
+-- Totals first, then the KPIs, all in one place.
+WITH Campaign_Totals AS (
     SELECT
-        f.Campaign_ID,
-        c.Campaign_Name,
-        COUNT(*) AS Total_Observations,
-        SUM(f.Impressions) AS Total_Impressions,
-        SUM(f.Clicks) AS Total_Clicks,
-        SUM(f.Installs) AS Total_Installs,
-        SUM(f.Attributed_Registrations) AS Total_Registrations,
-        SUM(f.Ad_Spend) AS Total_Ad_Spend
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_Campaign_Staging AS c
-        ON f.Campaign_ID = c.Campaign_ID
-
-    GROUP BY
-        f.Campaign_ID,
-        c.Campaign_Name
+        Campaign_ID,
+        Campaign_Name,
+        COUNT(*) AS Total_Rows,
+        SUM(Impressions) AS Total_Impressions,
+        SUM(Clicks) AS Total_Clicks,
+        SUM(Installs) AS Total_Installs,
+        SUM(Registrations) AS Total_Registrations,
+        SUM(Ad_Spend) AS Total_Ad_Spend
+    FROM Marketing_Clean
+    GROUP BY Campaign_ID, Campaign_Name
 )
-
 SELECT
     Campaign_ID,
     Campaign_Name,
-    Total_Observations,
+    Total_Rows,
     Total_Installs,
     Total_Registrations,
-    Total_Ad_Spend,
-
-    ROUND(
-        100.0 * Total_Clicks
-        / NULLIF(Total_Impressions, 0),
-        2
-    ) AS CTR_Percent,
-
-    ROUND(
-        Total_Ad_Spend
-        / NULLIF(Total_Installs, 0),
-        2
-    ) AS CPI,
-
-    ROUND(
-        Total_Ad_Spend
-        / NULLIF(Total_Registrations, 0),
-        2
-    ) AS CPR
-
+    ROUND(Total_Ad_Spend, 2) AS Total_Ad_Spend,
+    ROUND(100.0 * Total_Clicks / NULLIF(Total_Impressions, 0), 2) AS CTR_Percent,
+    ROUND(Total_Ad_Spend / NULLIF(Total_Installs, 0), 2) AS Cost_Per_Install,
+    ROUND(Total_Ad_Spend / NULLIF(Total_Registrations, 0), 2) AS Cost_Per_Registration
 FROM Campaign_Totals
-
 ORDER BY Total_Installs DESC;
 
-/*
-BUSINESS INTERPRETATION
+-- FINDING: One row per campaign, 15 rows. Phase 5 uses this same pattern to answer the business questions.
 
-Each row represents ONE campaign.
 
-The CTE collects all marketing observations
-belonging to the same campaign.
+-- ============================================================
+-- PHASE 5: ANSWER THE BUSINESS QUESTIONS
+-- ============================================================
 
-The final SELECT calculates:
-- CTR: Percentage of impressions generating clicks.
-- CPI: Average advertising cost per install.
-- CPR: Average advertising cost per registration.
+-- ------------------------------------------------------------
+-- 5.1 WHICH CHANNEL WORKS BEST?
+-- ------------------------------------------------------------
 
-NULLIF prevents division by zero.
-*/
-
--- 5.1 — Descriptive Analysis / Overall Performance
--- 5.1.1 — Calculate Total Impressions and Clicks
--- Task: Compare impressions and clicks across marketing channels.
--- (Find which channels attract the most attention.)
-
-WITH Channel_Performance AS
-(
-    SELECT
-        c.Marketing_Channel,
-        f.Impressions,
-        f.Clicks
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_Campaign_Staging AS c
-        ON f.Campaign_ID = c.Campaign_ID
-)
-
+-- 5.1.1 Add up each channel
+-- The raw totals first, before any percentages.
 SELECT
     Marketing_Channel,
-    COUNT(*) AS Total_Observations,
     SUM(Impressions) AS Total_Impressions,
-    SUM(Clicks) AS Total_Clicks
-
-FROM Channel_Performance
-
-GROUP BY Marketing_Channel
-
-ORDER BY Total_Clicks DESC;
-
-/*
-BUSINESS INTERPRETATION
-
-Each row represents ONE marketing channel.
-
-Total_Observations counts marketing records.
-Total_Impressions counts advertisement views.
-Total_Clicks counts advertisement clicks.
-
-The business can identify which marketing channels
-generate the most advertising exposure and clicks.
-
-The totals across all channels should reconcile to:
-2,085,345 impressions and 46,786 clicks.
-*/
-
--- 5.1 — Descriptive Analysis / Overall Performance
--- 5.1.2 — Calculate Total Installs and Registrations
--- Task: Compare installs and registrations by channel.
--- (Find which channels bring in the most new players.)
-
-WITH Channel_Performance AS
-(
-    SELECT
-        c.Marketing_Channel,
-        f.Installs,
-        f.Attributed_Registrations
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_Campaign_Staging AS c
-        ON f.Campaign_ID = c.Campaign_ID
-)
-
-SELECT
-    Marketing_Channel,
-    COUNT(*) AS Total_Observations,
+    SUM(Clicks) AS Total_Clicks,
     SUM(Installs) AS Total_Installs,
-    SUM(Attributed_Registrations) AS Total_Registrations
-
-FROM Channel_Performance
-
+    SUM(Registrations) AS Total_Registrations,
+    ROUND(SUM(Ad_Spend), 2) AS Total_Ad_Spend
+FROM Marketing_Clean
 GROUP BY Marketing_Channel
-
 ORDER BY Total_Installs DESC;
 
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE marketing channel.
-
-Total_Installs shows how many app installs
-were generated by each advertising channel.
-
-Total_Registrations shows how many attributed
-registrations came from each channel.
-
-The business can identify which channels
-contribute the most players to Midnight Arcade.
-
-Expected grand totals:
-7,887 installs and 5,652 registrations.
-*/
-
-
-
--- 5.1 — Descriptive Analysis / Overall Performance
--- 5.1.3 — Calculate Click-Through Rate
--- Task: Compare click-through rates across channels.
--- (Find which channels turn ad views into clicks.)
-
-WITH Channel_Totals AS
-(
+-- 5.1.2 Turn the totals into rates and costs
+-- The CTE adds up. The main query divides.
+WITH Channel_Totals AS (
     SELECT
-        c.Marketing_Channel,
-        SUM(f.Impressions) AS Total_Impressions,
-        SUM(f.Clicks) AS Total_Clicks
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_Campaign_Staging AS c
-        ON f.Campaign_ID = c.Campaign_ID
-
-    GROUP BY
-        c.Marketing_Channel
+        Marketing_Channel,
+        SUM(Impressions) AS Total_Impressions,
+        SUM(Clicks) AS Total_Clicks,
+        SUM(Installs) AS Total_Installs,
+        SUM(Registrations) AS Total_Registrations,
+        SUM(Ad_Spend) AS Total_Ad_Spend
+    FROM Marketing_Clean
+    GROUP BY Marketing_Channel
 )
-
 SELECT
     Marketing_Channel,
-    Total_Impressions,
-    Total_Clicks,
-
-    ROUND(100.0 * Total_Clicks / NULLIF(Total_Impressions, 0), 2)
-        AS CTR_Percent
-
+    ROUND(100.0 * Total_Clicks / NULLIF(Total_Impressions, 0), 2) AS CTR_Percent,
+    ROUND(100.0 * Total_Installs / NULLIF(Total_Clicks, 0), 2) AS Install_Rate_Percent,
+    ROUND(100.0 * Total_Registrations / NULLIF(Total_Installs, 0), 2) AS Registration_Rate_Percent,
+    ROUND(Total_Ad_Spend / NULLIF(Total_Installs, 0), 2) AS Cost_Per_Install,
+    ROUND(Total_Ad_Spend / NULLIF(Total_Registrations, 0), 2) AS Cost_Per_Registration
 FROM Channel_Totals
+ORDER BY Cost_Per_Install;
 
-ORDER BY CTR_Percent DESC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE marketing channel.
-
-CTR measures how often an ad impression
-results in a click.
-
-A higher CTR indicates more clicks relative
-to the number of impressions.
-
-The client can compare audience engagement
-across Paid Search, Paid Social, Paid Video,
-and Creator Partnerships.
-
-CTR alone does not measure profitability.
-*/
-
-
--- 5.1 — Descriptive Analysis / Overall Performance
--- 5.1.4 — Calculate Installation and Registration Conversion Rates
--- Task: Compare conversion rates across marketing channels.
--- (Find which channels turn clicks into registered players.)
-
-WITH Channel_Totals AS
-(
+-- 5.1.3 Compare each channel's share of money with its share of installs
+-- A good channel brings a bigger share of installs than the share of money it takes.
+WITH Channel_Totals AS (
     SELECT
-        c.Marketing_Channel,
-        SUM(f.Clicks) AS Total_Clicks,
-        SUM(f.Installs) AS Total_Installs,
-        SUM(f.Attributed_Registrations)
-            AS Total_Registrations
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_Campaign_Staging AS c
-        ON f.Campaign_ID = c.Campaign_ID
-
-    GROUP BY
-        c.Marketing_Channel
+        Marketing_Channel,
+        SUM(Installs) AS Total_Installs,
+        SUM(Ad_Spend) AS Total_Ad_Spend
+    FROM Marketing_Clean
+    GROUP BY Marketing_Channel
 )
-
 SELECT
     Marketing_Channel,
-    Total_Clicks,
-    Total_Installs,
-    Total_Registrations,
-
-    ROUND(100.0 * Total_Installs / NULLIF(Total_Clicks, 0), 2)
-        AS Click_To_Install_Percent,
-
-    ROUND(100.0 * Total_Registrations / NULLIF(Total_Installs, 0), 2)
-        AS Install_To_Registration_Percent
-
+    ROUND(100.0 * Total_Ad_Spend / SUM(Total_Ad_Spend) OVER (), 2) AS Share_Of_Money,
+    ROUND(100.0 * Total_Installs / SUM(Total_Installs) OVER (), 2) AS Share_Of_Installs
 FROM Channel_Totals
+ORDER BY Share_Of_Installs DESC;
 
-ORDER BY Click_To_Install_Percent DESC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE marketing channel.
-
-Click_To_Install_Percent:
-Out of every 100 ad clicks, how many became installs?
-
-Install_To_Registration_Percent:
-Out of every 100 installs, how many became registrations?
-
-The business can compare conversion effectiveness
-across different advertising channels.
-
-NULLIF prevents division by zero.
-
-Higher conversion rates do not automatically mean
-lower advertising costs or higher profitability.
-*/
+-- FINDING: Paid Search takes 27% of the money and brings 50% of the installs.
+--          Paid Video takes 15% of the money and brings 4%. That's the main problem in this business.
 
 
+-- ------------------------------------------------------------
+-- 5.2 WHO SIGNS UP?
+-- ------------------------------------------------------------
 
-
--- 5.1 — Descriptive Analysis / Overall Performance
--- 5.1.5 — Consolidate Key Metrics into One Analytical Result
--- Task: Build one complete marketing channel KPI summary.
--- (Put marketing results together in one readable report.)
---Can Midnight Arcade see all major marketing KPIs together in a
---single channel-level performance report?
-WITH Channel_Totals AS
-(
-    SELECT
-        c.Marketing_Channel,
-        SUM(f.Impressions) AS Total_Impressions,
-        SUM(f.Clicks) AS Total_Clicks,
-        SUM(f.Installs) AS Total_Installs,
-        SUM(f.Attributed_Registrations) AS Total_Registrations,
-        SUM(f.Ad_Spend) AS Total_Ad_Spend
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_Campaign_Staging AS c
-        ON f.Campaign_ID = c.Campaign_ID
-
-    GROUP BY
-        c.Marketing_Channel
+-- 5.2.1 Rank the audiences and show their share
+-- First add up, then rank, then divide by everyone.
+WITH Segment_Totals AS (
+    SELECT Behaviour_Segment, SUM(Registrations) AS Total_Registrations
+    FROM Marketing_Clean
+    GROUP BY Behaviour_Segment
 )
-
-SELECT
-    Marketing_Channel,
-    Total_Impressions,
-    Total_Clicks,
-    Total_Installs,
-    Total_Registrations,
-    Total_Ad_Spend,
-
-    ROUND(100.0 * Total_Clicks / NULLIF(Total_Impressions, 0), 2)
-        AS CTR_Percent,
-
-    ROUND(100.0 * Total_Installs / NULLIF(Total_Clicks, 0), 2)
-        AS Click_To_Install_Percent,
-
-    ROUND(100.0 * Total_Registrations / NULLIF(Total_Installs, 0), 2)
-        AS Install_To_Registration_Percent,
-
-    ROUND(Total_Ad_Spend / NULLIF(Total_Installs, 0), 2)
-        AS CPI,
-
-    ROUND(Total_Ad_Spend / NULLIF(Total_Registrations, 0), 2)
-        AS CPR
-
-FROM Channel_Totals
-
-ORDER BY Total_Registrations DESC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE marketing channel.
-
-The report combines:
-- Advertising exposure (Impressions)
-- Audience engagement (Clicks and CTR)
-- App acquisition (Installs)
-- Customer acquisition (Registrations)
-- Conversion effectiveness (Conversion Rates)
-- Financial efficiency (CPI and CPR)
-
-The client can compare volume, conversion rates
-and advertising costs in one report.
-
-Lower CPI and CPR indicate cheaper acquisition,
-but not necessarily higher customer lifetime value.
-
-NULLIF prevents division by zero.
-*/
-
-
-
--- 5.2 — Segmentation Analysis / Customer Behaviour
--- 5.2.1 — Aggregate Registrations by Customer Segment
--- Business question: Which customer behaviour segments generate the most registrations for Midnight Arcade?
--- Task: Count registrations across customer behaviour segments.
--- (Find which groups bring in the most registered players.)
-
-WITH Segment_Registrations AS
-(
-    SELECT
-        s.Behaviour_Segment,
-        f.Attributed_Registrations
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_CustomerSegment_Staging AS s
-        ON f.CustomerSegment_ID = s.CustomerSegment_ID
-)
-
-SELECT
-    Behaviour_Segment,
-    COUNT(*) AS Total_Observations,
-    SUM(Attributed_Registrations) AS Total_Registrations
-
-FROM Segment_Registrations
-
-GROUP BY Behaviour_Segment
-
-ORDER BY Total_Registrations DESC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE customer behaviour segment.
-
-Total_Observations counts marketing records.
-
-Total_Registrations counts attributed registrations
-associated with each customer behaviour segment.
-
-The business can identify which customer groups
-contribute the most registrations.
-
-Higher registration volume does not necessarily
-mean higher conversion rates or customer value.
-
-Expected total registrations: 5,652.
-*/
-
-
-
-
--- 5.2 — Segmentation Analysis / Customer Behaviour
--- 5.2.2 — Compare Known Versus Unknown Segment Registrations
--- Business question: How many Midnight Arcade registrations have a known customer behaviour segment, and how many remain unclassified?
--- Task: Compare registrations with known and unknown segments.
--- (Find how many registered players have a known category.)
-
-WITH Segment_Classification AS
-(
-    SELECT
-        CASE
-            WHEN s.Behaviour_Segment = 'Unknown / Unclassified'
-                THEN 'Unknown'
-            WHEN s.Behaviour_Segment IS NULL
-                THEN 'Unknown'
-            ELSE 'Known'
-        END AS Segment_Status,
-
-        f.Attributed_Registrations
-
-    FROM Fact_Marketing_Staging AS f
-
-    LEFT JOIN Dim_CustomerSegment_Staging AS s
-        ON f.CustomerSegment_ID = s.CustomerSegment_ID
-)
-
-SELECT
-    Segment_Status,
-    COUNT(*) AS Total_Observations,
-    SUM(Attributed_Registrations) AS Total_Registrations
-
-FROM Segment_Classification
-
-GROUP BY Segment_Status
-
-ORDER BY Total_Registrations DESC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE classification group.
-
-Known:
-Registrations linked to an identified
-customer behaviour segment.
-
-Unknown:
-Registrations with an unknown, unclassified
-or missing customer behaviour segment.
-
-The business can assess how much registration
-information is available for customer analysis.
-
-Expected registrations:
-Known   = 4,973
-Unknown = 679
-Total   = 5,652
-*/
-
-
-
-
-
--- 5.2 — Segmentation Analysis / Customer Behaviour
--- 5.2.3 — Calculate Each Segment's Percentage Contribution
--- Business question: What percentage of Midnight Arcade's total registrations comes from each customer behaviour segment?
--- Task: Calculate each segment's share of all registrations.
--- (Find how much each customer group contributes.)
-
-WITH Segment_Totals AS
-(
-    SELECT
-        s.Behaviour_Segment,
-        SUM(f.Attributed_Registrations)
-            AS Total_Registrations
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_CustomerSegment_Staging AS s
-        ON f.CustomerSegment_ID = s.CustomerSegment_ID
-
-    GROUP BY
-        s.Behaviour_Segment
-)
-
 SELECT
     Behaviour_Segment,
     Total_Registrations,
-
-    SUM(Total_Registrations) OVER ()
-        AS All_Registrations,
-
-    ROUND(100.0 * Total_Registrations /
-        NULLIF(SUM(Total_Registrations) OVER (), 0), 2)
-        AS Segment_Share_Percent
-
+    RANK() OVER (ORDER BY Total_Registrations DESC) AS Registration_Rank,
+    ROUND(100.0 * Total_Registrations / SUM(Total_Registrations) OVER (), 2) AS Share_Percent
 FROM Segment_Totals
-
-ORDER BY Segment_Share_Percent DESC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE customer behaviour segment.
-
-Total_Registrations:
-Registrations from that specific customer group.
-
-All_Registrations:
-Registrations from ALL customer groups combined.
-
-Segment_Share_Percent:
-How much of the total comes from each group.
-
-SUM() OVER () calculates the overall total
-without removing individual segment rows.
-
-The business can identify which customer groups
-contribute the largest share of registrations.
-
-Expected overall total: 5,652 registrations.
-Expected combined segment share: approximately 100%.
-*/
-
-
-
--- 5.2 — Segmentation Analysis / Customer Behaviour
--- 5.2.4 — Rank Segments by Registration Volume
--- Business question: Which Midnight Arcade customer behaviour segments rank highest and lowest in total registrations?
--- Task: Rank customer segments by registrations.
--- (Give each customer group a position based on registrations.)
-
-WITH Segment_Totals AS
-(
-    SELECT
-        s.Behaviour_Segment,
-        SUM(f.Attributed_Registrations)
-            AS Total_Registrations
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_CustomerSegment_Staging AS s
-        ON f.CustomerSegment_ID = s.CustomerSegment_ID
-
-    GROUP BY
-        s.Behaviour_Segment
-)
-
-SELECT
-    Behaviour_Segment,
-    Total_Registrations,
-
-    RANK() OVER (ORDER BY Total_Registrations DESC)
-        AS Registration_Rank
-
-FROM Segment_Totals
-
 ORDER BY Registration_Rank;
 
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
+-- FINDING: Casual Competitive leads with 1,742 (31%), then Free Only 1,532 (27%) and Regular / Sub 1,021 (18%).
+--          Whale, the big spenders, is the smallest group with 240 (4%).
 
-Each row represents ONE customer behaviour segment.
-
-RANK() assigns a position based on registrations.
-
-Rank 1 = Most registrations.
-Rank 6 = Fewest registrations, if there are no ties.
-
-If two segments have equal registrations,
-RANK() gives them the same position
-and skips the following rank number.
-
-The business can identify the largest
-contributors to total customer registrations.
-
-Ranking measures volume, not profitability.
-*/
-
-
-
--- 5.2 — Segmentation Analysis / Customer Behaviour
--- 5.2.5 — Identify the Strongest Contributing Segments
--- Business question: Which three customer behaviour segments contribute the most registrations, and what percentage of total registrations do they represent?
--- Task: Identify the top three segments and their contribution.
--- (Find the three groups bringing in the most registrations.)
-
-WITH Segment_Totals AS
-(
+-- 5.2.2 Known audience against unknown audience
+-- Shows how many sign-ups we can't describe.
+WITH Segment_Status AS (
     SELECT
-        s.Behaviour_Segment,
-        SUM(f.Attributed_Registrations) AS Total_Registrations
+        CASE
+            WHEN Behaviour_Segment = 'Unknown / Unclassified' OR Behaviour_Segment IS NULL THEN 'Unknown'
+            ELSE 'Known'
+        END AS Audience,
+        Registrations
+    FROM Marketing_Clean
+)
+SELECT
+    Audience,
+    SUM(Registrations) AS Total_Registrations
+FROM Segment_Status
+GROUP BY Audience;
 
-    FROM Fact_Marketing_Staging AS f
+-- FINDING: 4,973 known and 679 unknown. That's 12.01% of sign-ups we can't target.
 
-    INNER JOIN Dim_CustomerSegment_Staging AS s
-        ON f.CustomerSegment_ID = s.CustomerSegment_ID
-
-    GROUP BY
-        s.Behaviour_Segment
+-- 5.2.3 Keep only the top 3 audiences
+-- You can't use a rank in WHERE in the same query that makes it, so the rank goes in a CTE first.
+WITH Segment_Totals AS (
+    SELECT Behaviour_Segment, SUM(Registrations) AS Total_Registrations
+    FROM Marketing_Clean
+    GROUP BY Behaviour_Segment
 ),
-
-Segment_Rankings AS
-(
+Segment_Ranking AS (
     SELECT
         Behaviour_Segment,
         Total_Registrations,
-
-        RANK() OVER (ORDER BY Total_Registrations DESC)
-            AS Registration_Rank,
-
-        SUM(Total_Registrations) OVER ()
-            AS All_Registrations
-
+        RANK() OVER (ORDER BY Total_Registrations DESC) AS Registration_Rank
     FROM Segment_Totals
 )
-
-SELECT
-    Behaviour_Segment,
-    Total_Registrations,
-    Registration_Rank,
-
-    ROUND(100.0 * Total_Registrations / NULLIF(All_Registrations, 0), 2)
-        AS Segment_Share_Percent
-
-FROM Segment_Rankings
-
+SELECT *
+FROM Segment_Ranking
 WHERE Registration_Rank <= 3
-
 ORDER BY Registration_Rank;
 
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE top-ranking customer segment.
-
-Segment_Totals:
-Calculates registrations for every customer group.
-
-Segment_Rankings:
-Ranks all groups and calculates overall registrations.
-
-Final SELECT:
-Shows the top three ranked groups and their
-percentage contribution to ALL registrations.
-
-IMPORTANT:
-The percentage denominator includes all six
-segments, not just the top three.
-
-RANK() includes ties, so more than three rows
-could appear if segments share a top-three rank.
-
-The business can identify its largest
-sources of registered players.
-
-High registration volume does not necessarily
-mean high profitability or conversion efficiency.
-*/
-
-
-
-
--- 5.3 — Comparative Analysis / Campaign Benchmarks
--- 5.3.1 — Calculate Installs for Each Campaign Using a CTE
--- Business question: How many app installs did each Midnight Arcade marketing campaign generate?
--- Task: Calculate total installs for every campaign.
--- (Find how many app installs each campaign generated.)
-
-WITH Campaign_Installs AS
-(
-    SELECT
-        f.Campaign_ID,
-        c.Campaign_Name,
-        SUM(f.Installs) AS Total_Installs
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_Campaign_Staging AS c
-        ON f.Campaign_ID = c.Campaign_ID
-
-    GROUP BY
-        f.Campaign_ID,
-        c.Campaign_Name
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Total_Installs
-
-FROM Campaign_Installs
-
-ORDER BY Total_Installs DESC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE marketing campaign.
-
-Total_Installs shows how many app installs
-were generated by each campaign.
-
-The business can identify which campaigns
-generated the highest and lowest install volumes.
-
-This CTE also prepares campaign-level totals
-for comparison against the campaign average
-in the next sublisting.
-
-IMPORTANT:
-More installs do not automatically mean
-better conversion rates or cost efficiency.
-
-Expected:
-15 campaigns.
-7,887 installs across all campaigns.
-*/
-
-
-
--- 5.3 — Comparative Analysis / Campaign Benchmarks
--- 5.3.2 — Calculate the Average Campaign Installation Volume
--- Business question: How many app installs does an average Midnight Arcade marketing campaign generate?
--- Task: Calculate the average installs across all campaigns.
--- (Find how many installs one campaign generates on average.)
-
-WITH Campaign_Installs AS
-(
-    SELECT
-        f.Campaign_ID,
-        c.Campaign_Name,
-        SUM(f.Installs) AS Total_Installs
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_Campaign_Staging AS c
-        ON f.Campaign_ID = c.Campaign_ID
-
-    GROUP BY
-        f.Campaign_ID,
-        c.Campaign_Name
-)
-
-SELECT
-    COUNT(*) AS Total_Campaigns,
-    SUM(Total_Installs) AS All_Installs,
-
-    ROUND(AVG(CAST(Total_Installs AS DECIMAL(18,2))), 2)
-        AS Average_Installs_Per_Campaign
-
-FROM Campaign_Installs;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-The result contains ONE row.
-
-Total_Campaigns:
-How many campaigns were analysed.
-
-All_Installs:
-The total installs generated by every campaign.
-
-Average_Installs_Per_Campaign:
-How many installs a campaign generates on average.
-
-IMPORTANT:
-We calculate campaign totals FIRST, then average
-those totals so each campaign has equal weight.
-
-CAST converts integer installs into decimal numbers
-so AVG() keeps the fractional part.
-
-This includes campaigns generating zero installs.
-
-The average is a descriptive benchmark,
-not a target or a measure of profitability.
-*/
-
-
-
--- 5.3 — Comparative Analysis / Campaign Benchmarks
--- 5.3.3 — Compare Each Campaign Against That Average
--- Business question: How does each campaign's installation volume compare with the average across all campaigns?
--- Task: Display each campaign's installs beside the overall average.
--- (Put each campaign's score next to the average score.)
-
-WITH Campaign_Installs AS
-(
-    SELECT
-        f.Campaign_ID,
-        c.Campaign_Name,
-        SUM(f.Installs) AS Total_Installs
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_Campaign_Staging AS c
-        ON f.Campaign_ID = c.Campaign_ID
-
-    GROUP BY
-        f.Campaign_ID,
-        c.Campaign_Name
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Total_Installs,
-
-    ROUND(AVG(CAST(Total_Installs AS DECIMAL(18,2))) OVER (), 2)
-        AS Average_Campaign_Installs
-
-FROM Campaign_Installs
-
-ORDER BY Total_Installs DESC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE marketing campaign.
-
-Total_Installs:
-The campaign's actual installation volume.
-
-Average_Campaign_Installs:
-The average installation volume across all 15 campaigns.
-
-The same benchmark appears beside every campaign,
-allowing the business to compare actual performance.
-
-The average includes campaigns with zero installs.
-
-Expected:
-15 rows.
-Average_Campaign_Installs = 525.80 in every row.
-
-This compares installation volume only,
-not campaign profitability or cost efficiency.
-*/
-
-
-
--- 5.3 — Comparative Analysis / Campaign Benchmarks
--- 5.3.4 — Classify Above-Average and Below-Average Campaigns
--- Business question: Which campaigns generate above-average or below-average installation volumes?
--- Task: Classify campaign performance against the average.
--- (Label each campaign based on its installation score.)
-
-WITH Campaign_Installs AS
-(
-    SELECT
-        f.Campaign_ID,
-        c.Campaign_Name,
-        SUM(f.Installs) AS Total_Installs
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_Campaign_Staging AS c
-        ON f.Campaign_ID = c.Campaign_ID
-
-    GROUP BY
-        f.Campaign_ID,
-        c.Campaign_Name
+-- 5.2.4 Sign-ups by age and gender
+-- The Power BI audience page uses the same split.
+SELECT Age_Group, Gender, SUM(Registrations) AS Total_Registrations
+FROM Marketing_Clean
+GROUP BY Age_Group, Gender
+ORDER BY Total_Registrations DESC;
+
+-- FINDING: Age 25-34 is the biggest group: 991 men and 890 women.
+
+
+-- ------------------------------------------------------------
+-- 5.3 WHICH CAMPAIGNS BEAT THE AVERAGE?
+-- ------------------------------------------------------------
+
+-- 5.3.1 Find the average campaign
+-- First total each campaign, then average the 15 totals.
+SELECT ROUND(AVG(CAST(Total_Installs AS DECIMAL(18,2))), 2) AS Average_Campaign_Installs
+FROM (
+    SELECT Campaign_ID, SUM(Installs) AS Total_Installs
+    FROM Marketing_Clean
+    GROUP BY Campaign_ID
+) AS Campaign_Installs;
+
+-- FINDING: 525.80 installs per campaign (7,887 divided by 15).
+
+-- 5.3.2 Compare every campaign with it
+-- Uses a subquery for the average. Step 6.1 gets the same answer with a window function.
+WITH Campaign_Installs AS (
+    SELECT Campaign_ID, Campaign_Name, SUM(Installs) AS Total_Installs
+    FROM Marketing_Clean
+    GROUP BY Campaign_ID, Campaign_Name
 ),
-
-Campaign_Benchmarks AS
-(
+Campaign_Average AS (
     SELECT
         Campaign_ID,
         Campaign_Name,
         Total_Installs,
-
-        AVG(CAST(Total_Installs AS DECIMAL(18,2))) OVER ()
-            AS Average_Campaign_Installs
-
+        (SELECT AVG(CAST(Total_Installs AS DECIMAL(18,2))) FROM Campaign_Installs) AS Average_Installs
     FROM Campaign_Installs
 )
-
 SELECT
     Campaign_ID,
     Campaign_Name,
     Total_Installs,
-
-    ROUND(Average_Campaign_Installs, 2)
-        AS Average_Campaign_Installs,
-
+    ROUND(Average_Installs, 2) AS Average_Installs,
+    ROUND(Total_Installs - Average_Installs, 2) AS Difference,
+    ROUND(100.0 * (Total_Installs - Average_Installs) / Average_Installs, 2) AS Difference_Percent,
     CASE
-        WHEN Total_Installs > Average_Campaign_Installs
-            THEN 'Above Average'
-
-        WHEN Total_Installs < Average_Campaign_Installs
-            THEN 'Below Average'
-
+        WHEN Total_Installs > Average_Installs THEN 'Above Average'
+        WHEN Total_Installs < Average_Installs THEN 'Below Average'
         ELSE 'At Average'
-    END AS Performance_Category
+    END AS Result
+FROM Campaign_Average
+ORDER BY Difference DESC;
 
-FROM Campaign_Benchmarks
-
-ORDER BY Total_Installs DESC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE marketing campaign.
-
-First CTE:
-Calculates installation totals for each campaign.
-
-Second CTE:
-Adds the overall average installation benchmark.
-
-Final SELECT:
-Uses CASE to classify campaign performance.
-
-Above Average = More than 525.80 installs.
-Below Average = Fewer than 525.80 installs.
-At Average = Exactly equal to the benchmark.
-
-Expected:
-6 campaigns above average.
-9 campaigns below average.
-
-These categories compare install volume,
-not profitability or acquisition efficiency.
-*/
+-- FINDING: 6 campaigns beat the average and 9 don't. Google Game Search is 216% above it.
 
 
+-- ------------------------------------------------------------
+-- 5.4 HOW DID THE YEAR GO, MONTH BY MONTH?
+-- ------------------------------------------------------------
 
-
--- 5.3 — Comparative Analysis / Campaign Benchmarks
--- 5.3.5 — Calculate the Size of Each Performance Difference
--- Business question: By how many installs and what percentage does each campaign differ from the average?
--- Task: Calculate absolute and percentage differences.
--- (Find how far each campaign is above or below the average.)
-
-WITH Campaign_Installs AS
-(
-    SELECT
-        f.Campaign_ID,
-        c.Campaign_Name,
-        SUM(f.Installs) AS Total_Installs
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_Campaign_Staging AS c
-        ON f.Campaign_ID = c.Campaign_ID
-
-    GROUP BY
-        f.Campaign_ID,
-        c.Campaign_Name
-),
-
-Campaign_Benchmarks AS
-(
-    SELECT
-        Campaign_ID,
-        Campaign_Name,
-        Total_Installs,
-
-        AVG(CAST(Total_Installs AS DECIMAL(18,2))) OVER ()
-            AS Average_Campaign_Installs
-
-    FROM Campaign_Installs
-)
-
+-- 5.4.1 Add up each month
+-- Twelve rows, one for each month.
 SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Total_Installs,
-
-    ROUND(Average_Campaign_Installs, 2)
-        AS Average_Campaign_Installs,
-
-    ROUND(Total_Installs - Average_Campaign_Installs, 2)
-        AS Install_Difference,
-
-    ROUND(100.0 * (Total_Installs - Average_Campaign_Installs)
-        / NULLIF(Average_Campaign_Installs, 0), 2)
-        AS Difference_Percent
-
-FROM Campaign_Benchmarks
-
-ORDER BY Install_Difference DESC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE marketing campaign.
-
-Install_Difference:
-How many installs above or below the average.
-
-Difference_Percent:
-The difference expressed as a percentage
-of the average campaign's installs.
-
-Positive = Above the benchmark.
-Negative = Below the benchmark.
-Zero = Exactly at the benchmark.
-
-This measures installation volume gaps.
-It does not measure statistical significance
-or advertising cost efficiency.
-*/
-
-
-
--- 5.4 — Time-Series Analysis / Monthly Performance
--- 5.4.1 — Aggregate Marketing Metrics by Month
--- Business question: How many impressions, clicks, installs, registrations and advertising dollars did Midnight Arcade generate each month?
--- Task: Calculate monthly marketing performance totals.
--- (Put each month's marketing numbers together.)
-
-SELECT
-    d.Year,
-    d.Month,
-
-    SUM(f.Impressions) AS Total_Impressions,
-    SUM(f.Clicks) AS Total_Clicks,
-    SUM(f.Installs) AS Total_Installs,
-
-    SUM(f.Attributed_Registrations)
-        AS Total_Registrations,
-
-    ROUND(SUM(f.Ad_Spend), 2)
-        AS Total_Ad_Spend
-
-FROM Fact_Marketing_Staging AS f
-
-INNER JOIN Dim_Date_Staging AS d
-    ON f.Date_ID = d.Date_ID
-
-GROUP BY
-    d.Year,
-    d.Month
-
-ORDER BY
-    d.Year,
-    d.Month;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE calendar month.
-
-The query combines all marketing observations
-belonging to the same month.
-
-It calculates monthly impressions, clicks,
-installs, registrations and advertising spend.
-
-The business can see how marketing activity
-changes from January through December.
-
-Expected:
-12 monthly rows.
-
-Annual totals should reconcile to:
-Impressions = 2,085,345
-Clicks = 46,786
-Installs = 7,887
-Registrations = 5,652
-Ad Spend = A$33,450.00
-*/
-
-
-
--- 5.4 — Time-Series Analysis / Monthly Performance
--- 5.4.2 — Calculate Monthly Installs and Registrations
--- Business question: How many installs and registrations occurred each month, and what percentage of installs became registrations?
--- Task: Calculate monthly installation and registration performance.
--- (Find how many installs and registrations each month generated.)
-
-WITH Monthly_Conversions AS
-(
-    SELECT
-        d.Year,
-        d.Month,
-
-        SUM(f.Installs) AS Total_Installs,
-
-        SUM(f.Attributed_Registrations)
-            AS Total_Registrations
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_Date_Staging AS d
-        ON f.Date_ID = d.Date_ID
-
-    GROUP BY
-        d.Year,
-        d.Month
-)
-
-SELECT
-    Year,
     Month,
-    Total_Installs,
-    Total_Registrations,
+    SUM(Impressions) AS Total_Impressions,
+    SUM(Clicks) AS Total_Clicks,
+    SUM(Installs) AS Total_Installs,
+    SUM(Registrations) AS Total_Registrations,
+    ROUND(SUM(Ad_Spend), 2) AS Total_Ad_Spend
+FROM Marketing_Clean
+GROUP BY Month
+ORDER BY Month;
 
-    ROUND(100.0 * Total_Registrations
-        / NULLIF(Total_Installs, 0), 2)
-        AS Registration_Rate_Percent
+-- FINDING: August is the best month: 844 installs and 601 sign-ups. January is the lowest.
 
-FROM Monthly_Conversions
-
-ORDER BY
-    Year,
-    Month;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE calendar month.
-
-Total_Installs:
-The number of app installs recorded that month.
-
-Total_Registrations:
-The number of attributed registrations recorded.
-
-Registration_Rate_Percent:
-Monthly registrations divided by monthly installs.
-
-The business can compare monthly registration
-efficiency alongside installation volume.
-
-IMPORTANT:
-This is an aggregate monthly ratio.
-It does not prove individual users who installed
-in a month also registered in that same month.
-
-NULLIF prevents division by zero.
-
-Expected:
-12 rows.
-Annual installs = 7,887.
-Annual registrations = 5,652.
-*/
-
-
-
-
-
--- 5.4 — Time-Series Analysis / Monthly Performance
--- 5.4.3 — Retrieve Previous-Month Values Using LAG()
--- Business question: How do monthly installs and registrations compare with the immediately preceding month?
--- Task: Retrieve previous-month installs and registrations.
--- (Show this month's numbers beside last month's numbers.)
-
-WITH Monthly_Performance AS
-(
-    SELECT
-        d.Year,
-        d.Month,
-
-        SUM(f.Installs) AS Total_Installs,
-
-        SUM(f.Attributed_Registrations)
-            AS Total_Registrations
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_Date_Staging AS d
-        ON f.Date_ID = d.Date_ID
-
-    GROUP BY
-        d.Year,
-        d.Month
-)
-
-SELECT
-    Year,
-    Month,
-    Total_Installs,
-
-    LAG(Total_Installs, 1) OVER (ORDER BY Year, Month)
-        AS Previous_Month_Installs,
-
-    Total_Registrations,
-
-    LAG(Total_Registrations, 1) OVER (ORDER BY Year, Month)
-        AS Previous_Month_Registrations
-
-FROM Monthly_Performance
-
-ORDER BY
-    Year,
-    Month;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE calendar month.
-
-Total_Installs:
-Installs recorded during the current month.
-
-Previous_Month_Installs:
-Installs recorded during the preceding month.
-
-Total_Registrations:
-Registrations recorded during the current month.
-
-Previous_Month_Registrations:
-Registrations recorded during the preceding month.
-
-LAG() looks backward by one row based
-on the chronological ORDER BY.
-
-January has NULL previous-month values
-because December 2025 is not in this dataset.
-
-IMPORTANT:
-LAG() retrieves the preceding available row.
-If a calendar month were missing, an additional
-calendar validation would be required.
-
-This prepares our data for month-over-month analysis.
-*/
-
--- 5.4 — Time-Series Analysis / Monthly Performance
--- 5.4.4 — Calculate Month-over-Month Absolute Changes
--- Business question: How many additional or fewer installs and registrations did each month generate compared with the previous month?
--- Task: Calculate monthly absolute changes.
--- (Subtract last month's numbers from this month's numbers.)
-
-WITH Monthly_Performance AS
-(
-    SELECT
-        d.Year,
-        d.Month,
-
-        SUM(f.Installs) AS Total_Installs,
-
-        SUM(f.Attributed_Registrations)
-            AS Total_Registrations
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_Date_Staging AS d
-        ON f.Date_ID = d.Date_ID
-
-    GROUP BY
-        d.Year,
-        d.Month
+-- 5.4.2 Compare each month with the one before
+-- LAG looks up one row. So February can see January's number.
+WITH Monthly_Totals AS (
+    SELECT Month, SUM(Installs) AS Total_Installs, SUM(Registrations) AS Total_Registrations
+    FROM Marketing_Clean
+    GROUP BY Month
 ),
-
-Previous_Month AS
-(
+Previous_Month AS (
     SELECT
-        Year,
         Month,
         Total_Installs,
+        LAG(Total_Installs) OVER (ORDER BY Month) AS Previous_Installs,
         Total_Registrations,
-
-        LAG(Total_Installs, 1) OVER (ORDER BY Year, Month)
-            AS Previous_Month_Installs,
-
-        LAG(Total_Registrations, 1) OVER (ORDER BY Year, Month)
-            AS Previous_Month_Registrations
-
-    FROM Monthly_Performance
+        LAG(Total_Registrations) OVER (ORDER BY Month) AS Previous_Registrations
+    FROM Monthly_Totals
 )
-
 SELECT
-    Year,
     Month,
     Total_Installs,
-    Previous_Month_Installs,
-
-    Total_Installs - Previous_Month_Installs
-        AS Install_Change,
-
-    Total_Registrations,
-    Previous_Month_Registrations,
-
-    Total_Registrations - Previous_Month_Registrations
-        AS Registration_Change
-
-FROM Previous_Month
-
-ORDER BY
-    Year,
-    Month;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE calendar month.
-
-Install_Change:
-Current month's installs minus previous month's installs.
-
-Registration_Change:
-Current month's registrations minus previous month's registrations.
-
-Positive = Increase from the previous month.
-Negative = Decrease from the previous month.
-Zero = No change.
-
-January returns NULL changes because no
-December 2025 values are available.
-
-This measures the absolute change in volume,
-not the percentage growth rate.
-*/
-
-
-
--- 5.4 — Time-Series Analysis / Monthly Performance
--- 5.4.5 — Calculate Month-over-Month Percentage Changes
--- Business question: By what percentage did installs and registrations increase or decrease compared with the previous month?
--- Task: Calculate monthly percentage growth or decline.
--- (Find how much each month's numbers changed in percentage terms.)
-
-WITH Monthly_Performance AS
-(
-    SELECT
-        d.Year,
-        d.Month,
-
-        SUM(f.Installs) AS Total_Installs,
-
-        SUM(f.Attributed_Registrations)
-            AS Total_Registrations
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_Date_Staging AS d
-        ON f.Date_ID = d.Date_ID
-
-    GROUP BY
-        d.Year,
-        d.Month
-),
-
-Previous_Month AS
-(
-    SELECT
-        Year,
-        Month,
-        Total_Installs,
-        Total_Registrations,
-
-        LAG(Total_Installs, 1) OVER (ORDER BY Year, Month)
-            AS Previous_Month_Installs,
-
-        LAG(Total_Registrations, 1) OVER (ORDER BY Year, Month)
-            AS Previous_Month_Registrations
-
-    FROM Monthly_Performance
-)
-
-SELECT
-    Year,
-    Month,
-    Total_Installs,
-    Previous_Month_Installs,
-
-    ROUND(100.0 * (Total_Installs - Previous_Month_Installs)
-        / NULLIF(Previous_Month_Installs, 0), 2)
-        AS Install_MoM_Percent,
-
-    Total_Registrations,
-    Previous_Month_Registrations,
-
-    ROUND(100.0 * (Total_Registrations - Previous_Month_Registrations)
-        / NULLIF(Previous_Month_Registrations, 0), 2)
-        AS Registration_MoM_Percent
-
-FROM Previous_Month
-
-ORDER BY
-    Year,
-    Month;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE calendar month.
-
-Install_MoM_Percent:
-Percentage change in installs from the previous month.
-
-Registration_MoM_Percent:
-Percentage change in registrations from the previous month.
-
-Positive = Percentage growth.
-Negative = Percentage decline.
-Zero = No change.
-
-January returns NULL because there is no
-previous month in the available dataset.
-
-NULLIF prevents division by zero when
-the previous month's total is zero.
-
-These percentages measure relative changes,
-not the absolute number of additional users.
-*/
-
-
-
-
--- 5.4 — Time-Series Analysis / Monthly Performance
--- 5.4.6 — Identify Months of Growth and Decline
--- Business question: Which months experienced growth, decline or no change in installs and registrations compared with the previous month?
--- Task: Classify monthly installation and registration trends.
--- (Label each month as growing, declining or unchanged.)
-
-WITH Monthly_Performance AS
-(
-    SELECT
-        d.Year,
-        d.Month,
-
-        SUM(f.Installs) AS Total_Installs,
-
-        SUM(f.Attributed_Registrations)
-            AS Total_Registrations
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_Date_Staging AS d
-        ON f.Date_ID = d.Date_ID
-
-    GROUP BY
-        d.Year,
-        d.Month
-),
-
-Previous_Month AS
-(
-    SELECT
-        Year,
-        Month,
-        Total_Installs,
-        Total_Registrations,
-
-        LAG(Total_Installs, 1) OVER (ORDER BY Year, Month)
-            AS Previous_Month_Installs,
-
-        LAG(Total_Registrations, 1) OVER (ORDER BY Year, Month)
-            AS Previous_Month_Registrations
-
-    FROM Monthly_Performance
-)
-
-SELECT
-    Year,
-    Month,
-    Total_Installs,
-    Previous_Month_Installs,
-
+    Total_Installs - Previous_Installs AS Install_Change,
+    ROUND(100.0 * (Total_Installs - Previous_Installs) / NULLIF(Previous_Installs, 0), 2) AS Install_Change_Percent,
     CASE
-        WHEN Previous_Month_Installs IS NULL
-            THEN 'No Previous Month'
-
-        WHEN Total_Installs > Previous_Month_Installs
-            THEN 'Growth'
-
-        WHEN Total_Installs < Previous_Month_Installs
-            THEN 'Decline'
-
+        WHEN Previous_Installs IS NULL THEN 'No Previous Month'
+        WHEN Total_Installs > Previous_Installs THEN 'Growth'
+        WHEN Total_Installs < Previous_Installs THEN 'Decline'
         ELSE 'No Change'
     END AS Install_Trend,
-
     Total_Registrations,
-    Previous_Month_Registrations,
-
+    Total_Registrations - Previous_Registrations AS Registration_Change,
+    ROUND(100.0 * (Total_Registrations - Previous_Registrations) / NULLIF(Previous_Registrations, 0), 2) AS Registration_Change_Percent,
     CASE
-        WHEN Previous_Month_Registrations IS NULL
-            THEN 'No Previous Month'
-
-        WHEN Total_Registrations > Previous_Month_Registrations
-            THEN 'Growth'
-
-        WHEN Total_Registrations < Previous_Month_Registrations
-            THEN 'Decline'
-
+        WHEN Previous_Registrations IS NULL THEN 'No Previous Month'
+        WHEN Total_Registrations > Previous_Registrations THEN 'Growth'
+        WHEN Total_Registrations < Previous_Registrations THEN 'Decline'
         ELSE 'No Change'
     END AS Registration_Trend
-
 FROM Previous_Month
+ORDER BY Month;
 
-ORDER BY
-    Year,
-    Month;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE calendar month.
-
-Install_Trend:
-Classifies installations as Growth, Decline
-or No Change compared with the previous month.
-
-Registration_Trend:
-Classifies registrations using the same logic.
-
-January:
-No Previous Month because December 2025
-is unavailable.
-
-The business can quickly identify periods
-of improving or declining performance.
-
-IMPORTANT:
-These labels describe month-to-month changes.
-They do not explain what caused those changes.
-*/
+-- FINDING: March had the biggest jump, +54% installs. September (-22%) and December (-19%) had the biggest drops.
 
 
+-- ------------------------------------------------------------
+-- 5.5 WHERE IS THE MONEY WORKING?
+-- ------------------------------------------------------------
 
--- 5.5 — Financial Analysis / Acquisition Efficiency
--- 5.5.1 — Calculate Total Advertising Spend
--- Business question: How much money did Midnight Arcade spend on advertising during 2026?
--- Task: Calculate total advertising expenditure.
--- (Add together all the money spent on advertisements.)
-
+-- 5.5.1 Spend by campaign
+-- Shows who gets the biggest budgets.
+WITH Campaign_Spend AS (
+    SELECT Campaign_ID, Campaign_Name, SUM(Ad_Spend) AS Total_Ad_Spend
+    FROM Marketing_Clean
+    GROUP BY Campaign_ID, Campaign_Name
+)
 SELECT
-    COUNT(*) AS Total_Observations,
-
-    ROUND(SUM(Ad_Spend), 2) AS Total_Ad_Spend
-
-FROM Fact_Marketing_Staging;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-The result contains ONE row.
-
-Total_Observations:
-The number of marketing performance records analysed.
-
-Total_Ad_Spend:
-The combined advertising expenditure across
-all marketing observations.
-
-The business can understand its total
-advertising investment for the dataset.
-
-IMPORTANT:
-This measures advertising spend only.
-It does not include additional fixed costs,
-staff costs or other operating expenditure.
-
-Expected:
-10,000 observations.
-A$33,450.00 total advertising spend.
-*/
-
-
-
--- 5.5 — Financial Analysis / Acquisition Efficiency
--- 5.5.2 — Calculate Campaign-Level Spend
--- Business question: How much advertising money did Midnight Arcade spend on each marketing campaign, and which campaigns consumed the largest budgets?
--- Task: Calculate advertising expenditure by campaign.
--- (Find how much money was spent on each campaign.)
-
-SELECT
-    f.Campaign_ID,
-    c.Campaign_Name,
-
-    COUNT(*) AS Total_Observations,
-
-    ROUND(SUM(f.Ad_Spend), 2)
-        AS Total_Ad_Spend
-
-FROM Fact_Marketing_Staging AS f
-
-INNER JOIN Dim_Campaign_Staging AS c
-    ON f.Campaign_ID = c.Campaign_ID
-
-GROUP BY
-    f.Campaign_ID,
-    c.Campaign_Name
-
+    Campaign_ID,
+    Campaign_Name,
+    ROUND(Total_Ad_Spend, 2) AS Total_Ad_Spend,
+    ROUND(100.0 * Total_Ad_Spend / SUM(Total_Ad_Spend) OVER (), 2) AS Share_Of_Money
+FROM Campaign_Spend
 ORDER BY Total_Ad_Spend DESC;
 
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
+-- FINDING: Google Game Search gets the most money (A$4,307), then Meta App Install (A$4,105).
 
-Each row represents ONE marketing campaign.
-
-Total_Observations:
-The number of marketing performance records
-belonging to that campaign.
-
-Total_Ad_Spend:
-The total advertising money allocated
-to that campaign in the dataset.
-
-The business can identify which campaigns
-received the largest and smallest budgets.
-
-IMPORTANT:
-High spending does not automatically mean
-poor efficiency or strong performance.
-
-We need to compare advertising spend against
-installs and registrations in later sublistings.
-
-Expected:
-15 campaigns.
-Combined advertising spend = A$33,450.00.
-*/
-
--- 5.5 — Financial Analysis / Acquisition Efficiency
--- 5.5.3 — Calculate Cost per Install
--- Business question: How much advertising money does Midnight Arcade spend to generate one app install for each marketing campaign?
--- Task: Calculate campaign-level cost per install (CPI).
--- (Find how much advertising money each install costs.)
-
-WITH Campaign_Performance AS
-(
+-- 5.5.2 Label each campaign by what it costs
+-- Efficient = cheaper than the overall cost on both measures. Inefficient = dearer on both.
+WITH Campaign_Totals AS (
     SELECT
-        f.Campaign_ID,
-        c.Campaign_Name,
-
-        SUM(f.Ad_Spend) AS Total_Ad_Spend,
-        SUM(f.Installs) AS Total_Installs
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_Campaign_Staging AS c
-        ON f.Campaign_ID = c.Campaign_ID
-
-    GROUP BY
-        f.Campaign_ID,
-        c.Campaign_Name
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-
-    ROUND(Total_Ad_Spend, 2)
-        AS Total_Ad_Spend,
-
-    Total_Installs,
-
-    ROUND(Total_Ad_Spend / NULLIF(Total_Installs, 0), 2)
-        AS Cost_Per_Install
-
-FROM Campaign_Performance
-
-ORDER BY
-    CASE WHEN Total_Installs = 0 THEN 1 ELSE 0 END,
-    Cost_Per_Install ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE marketing campaign.
-
-Total_Ad_Spend:
-How much the campaign spent on advertising.
-
-Total_Installs:
-How many app installs the campaign generated.
-
-Cost_Per_Install:
-Advertising spend divided by total installs.
-
-Lower CPI = Less money spent per install.
-Higher CPI = More money spent per install.
-
-NULLIF prevents division by zero.
-
-A campaign with zero installs receives NULL CPI,
-meaning its CPI is undefined, not zero.
-
-IMPORTANT:
-CPI measures acquisition cost efficiency,
-not customer quality, revenue or profitability.
-*/
-
-
--- 5.5 — Financial Analysis / Acquisition Efficiency
--- 5.5.4 — Calculate Cost per Registration
--- Business question: How much advertising money did each Midnight Arcade campaign spend per attributed registration?
--- Task: Calculate campaign-level cost per registration (CPR).
--- (Find how much advertising money each registration costs.)
-
-WITH Campaign_Performance AS
-(
-    SELECT
-        f.Campaign_ID,
-        c.Campaign_Name,
-
-        SUM(f.Ad_Spend) AS Total_Ad_Spend,
-
-        SUM(f.Attributed_Registrations)
-            AS Total_Registrations
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_Campaign_Staging AS c
-        ON f.Campaign_ID = c.Campaign_ID
-
-    GROUP BY
-        f.Campaign_ID,
-        c.Campaign_Name
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-
-    ROUND(Total_Ad_Spend, 2)
-        AS Total_Ad_Spend,
-
-    Total_Registrations,
-
-    ROUND(Total_Ad_Spend / NULLIF(Total_Registrations, 0), 2)
-        AS Cost_Per_Registration
-
-FROM Campaign_Performance
-
-ORDER BY
-    CASE WHEN Total_Registrations = 0 THEN 1 ELSE 0 END,
-    Cost_Per_Registration ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE marketing campaign.
-
-Total_Ad_Spend:
-The campaign's total advertising expenditure.
-
-Total_Registrations:
-The campaign's attributed registrations.
-
-Cost_Per_Registration:
-Advertising spend divided by registrations.
-
-Lower CPR = Lower advertising cost per registration.
-Higher CPR = Higher advertising cost per registration.
-
-NULLIF prevents division by zero.
-
-Campaigns with zero registrations receive NULL CPR.
-
-ORDER BY places campaigns with valid CPR first
-and campaigns with undefined CPR last.
-
-IMPORTANT:
-CPR measures registration acquisition cost.
-It does not measure customer lifetime value,
-profitability or registration quality.
-*/
-
--- 5.5 — Financial Analysis / Acquisition Efficiency
--- 5.5.5 — Compare Acquisition Efficiency Across Campaigns
--- Business question: Which campaigns achieve lower acquisition costs than the overall CPI and CPR benchmarks?
--- Task: Compare campaign CPI and CPR against overall benchmarks.
--- (Compare each campaign's costs with the business averages.)
-
-WITH Campaign_Performance AS
-(
-    SELECT
-        f.Campaign_ID,
-        c.Campaign_Name,
-
-        SUM(f.Ad_Spend) AS Total_Ad_Spend,
-        SUM(f.Installs) AS Total_Installs,
-
-        SUM(f.Attributed_Registrations)
-            AS Total_Registrations
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_Campaign_Staging AS c
-        ON f.Campaign_ID = c.Campaign_ID
-
-    GROUP BY
-        f.Campaign_ID,
-        c.Campaign_Name
+        Campaign_ID,
+        Campaign_Name,
+        SUM(Ad_Spend) AS Total_Ad_Spend,
+        SUM(Installs) AS Total_Installs,
+        SUM(Registrations) AS Total_Registrations
+    FROM Marketing_Clean
+    GROUP BY Campaign_ID, Campaign_Name
 ),
-
-Campaign_Benchmarks AS
-(
+Campaign_Costs AS (
     SELECT
         Campaign_ID,
         Campaign_Name,
         Total_Ad_Spend,
         Total_Installs,
         Total_Registrations,
-
-        SUM(Total_Ad_Spend) OVER ()
-            AS All_Ad_Spend,
-
-        SUM(Total_Installs) OVER ()
-            AS All_Installs,
-
-        SUM(Total_Registrations) OVER ()
-            AS All_Registrations
-
-    FROM Campaign_Performance
+        Total_Ad_Spend / NULLIF(Total_Installs, 0) AS Campaign_CPI,
+        Total_Ad_Spend / NULLIF(Total_Registrations, 0) AS Campaign_CPR,
+        SUM(Total_Ad_Spend) OVER () / SUM(Total_Installs) OVER () AS Overall_CPI,
+        SUM(Total_Ad_Spend) OVER () / SUM(Total_Registrations) OVER () AS Overall_CPR
+    FROM Campaign_Totals
 )
-
 SELECT
     Campaign_ID,
     Campaign_Name,
-
-    ROUND(Total_Ad_Spend / NULLIF(Total_Installs, 0), 2)
-        AS Campaign_CPI,
-
-    ROUND(All_Ad_Spend / NULLIF(All_Installs, 0), 2)
-        AS Overall_CPI,
-
-    ROUND(Total_Ad_Spend / NULLIF(Total_Registrations, 0), 2)
-        AS Campaign_CPR,
-
-    ROUND(All_Ad_Spend / NULLIF(All_Registrations, 0), 2)
-        AS Overall_CPR
-
-FROM Campaign_Benchmarks
-
-ORDER BY
-    CASE WHEN Total_Registrations = 0 THEN 1 ELSE 0 END,
-    Campaign_CPR ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE marketing campaign.
-
-Campaign_CPI:
-The campaign's advertising cost per install.
-
-Overall_CPI:
-The business-wide advertising cost per install.
-
-Campaign_CPR:
-The campaign's advertising cost per registration.
-
-Overall_CPR:
-The business-wide advertising cost per registration.
-
-Lower campaign costs than the overall benchmarks
-indicate better relative acquisition efficiency.
-
-The benchmarks use total spend divided by
-total acquisitions, NOT average campaign costs.
-
-Campaigns with zero acquisitions return NULL
-for the corresponding acquisition cost.
-
-IMPORTANT:
-Low CPI or CPR does not automatically mean
-high profitability or strong customer quality.
-*/
-
-
-
--- 5.5 — Financial Analysis / Acquisition Efficiency
--- 5.5.6 — Identify Efficient and Inefficient Advertising Investments
--- Business question: Which campaigns acquire installs and registrations below the overall cost benchmarks, and which require further investigation?
--- Task: Classify campaigns using their CPI and CPR.
--- (Label campaigns according to their acquisition costs.)
-
-WITH Campaign_Performance AS
-(
-    SELECT
-        f.Campaign_ID,
-        c.Campaign_Name,
-
-        SUM(f.Ad_Spend) AS Total_Ad_Spend,
-        SUM(f.Installs) AS Total_Installs,
-
-        SUM(f.Attributed_Registrations)
-            AS Total_Registrations
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_Campaign_Staging AS c
-        ON f.Campaign_ID = c.Campaign_ID
-
-    GROUP BY
-        f.Campaign_ID,
-        c.Campaign_Name
-),
-
-Campaign_Costs AS
-(
-    SELECT
-        Campaign_ID,
-        Campaign_Name,
-        Total_Installs,
-        Total_Registrations,
-
-        Total_Ad_Spend / NULLIF(Total_Installs, 0)
-            AS Campaign_CPI,
-
-        Total_Ad_Spend / NULLIF(Total_Registrations, 0)
-            AS Campaign_CPR,
-
-        SUM(Total_Ad_Spend) OVER ()
-            / NULLIF(SUM(Total_Installs) OVER (), 0)
-            AS Overall_CPI,
-
-        SUM(Total_Ad_Spend) OVER ()
-            / NULLIF(SUM(Total_Registrations) OVER (), 0)
-            AS Overall_CPR
-
-    FROM Campaign_Performance
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-
+    ROUND(Total_Ad_Spend, 2) AS Total_Ad_Spend,
     ROUND(Campaign_CPI, 2) AS Campaign_CPI,
     ROUND(Overall_CPI, 2) AS Overall_CPI,
-
     ROUND(Campaign_CPR, 2) AS Campaign_CPR,
     ROUND(Overall_CPR, 2) AS Overall_CPR,
-
     CASE
-        WHEN Total_Installs = 0 OR Total_Registrations = 0
-            THEN 'Requires Investigation'
-
-        WHEN Campaign_CPI < Overall_CPI
-         AND Campaign_CPR < Overall_CPR
-            THEN 'Efficient'
-
-        WHEN Campaign_CPI > Overall_CPI
-         AND Campaign_CPR > Overall_CPR
-            THEN 'Inefficient'
-
+        WHEN Total_Installs = 0 OR Total_Registrations = 0 THEN 'Requires Investigation'
+        WHEN Campaign_CPI < Overall_CPI AND Campaign_CPR < Overall_CPR THEN 'Efficient'
+        WHEN Campaign_CPI > Overall_CPI AND Campaign_CPR > Overall_CPR THEN 'Inefficient'
         ELSE 'Mixed Efficiency'
-    END AS Efficiency_Category
-
+    END AS Efficiency
 FROM Campaign_Costs
+ORDER BY Efficiency, Campaign_CPI;
 
-ORDER BY
-    CASE
-        WHEN Total_Installs = 0 OR Total_Registrations = 0
-            THEN 1 ELSE 0
-    END,
-    Campaign_CPR ASC;
+-- FINDING: 6 are Efficient (all four Search campaigns and both Creator ones), 8 are Inefficient, 1 is the waitlist campaign.
+--          Four campaigns cost over A$9 per install: both YouTube ones, TikTok Gameplay Clips and Meta Gameplay Trailer.
+--          Together they took A$11,312.58, 34% of the money, for 12% of the installs.
+-- BE FAIR:  Three of those four are awareness ads. Their job is to be seen, so installs alone don't judge them.
 
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE marketing campaign.
-
-Efficient:
-Both CPI and CPR are below overall benchmarks.
-
-Inefficient:
-Both CPI and CPR are above overall benchmarks.
-
-Mixed Efficiency:
-The campaign does not meet either complete rule.
-
-Requires Investigation:
-At least one acquisition metric is undefined
-because the campaign recorded zero acquisitions.
-
-Comparisons use unrounded costs for accuracy.
-
-IMPORTANT:
-These are relative acquisition-cost categories.
-They do not establish overall profitability.
-
-A campaign focused on awareness or waitlist
-signups may require different KPIs.
-*/
-
-
-
--- 5.6 — Ranking Analysis / Campaign Performance
--- 5.6.1 — Aggregate Performance by Campaign
--- Business question: What are the total installs, registrations and advertising spend for each marketing campaign, ready for performance ranking?
--- Task: Prepare campaign performance totals for ranking.
--- (Collect each campaign's important numbers together.)
-
+-- 5.5.3 What would A$1,000 buy in each channel?
+-- Divides 1,000 by the cost of one install. It assumes the cost stays the same, which must be tested.
 SELECT
-    f.Campaign_ID,
-    c.Campaign_Name,
-
-    SUM(f.Installs) AS Total_Installs,
-
-    SUM(f.Attributed_Registrations)
-        AS Total_Registrations,
-
-    ROUND(SUM(f.Ad_Spend), 2)
-        AS Total_Ad_Spend
-
-FROM Fact_Marketing_Staging AS f
-
-INNER JOIN Dim_Campaign_Staging AS c
-    ON f.Campaign_ID = c.Campaign_ID
-
-GROUP BY
-    f.Campaign_ID,
-    c.Campaign_Name
-
-ORDER BY Total_Installs DESC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE marketing campaign.
-
-Total_Installs:
-The number of app installs attributed to a campaign.
-
-Total_Registrations:
-The number of registrations attributed to a campaign.
-
-Total_Ad_Spend:
-The campaign's total advertising expenditure.
-
-Together, these metrics prepare the dataset
-for ranking campaigns by volume and cost efficiency.
-
-IMPORTANT:
-This query prepares the ranking inputs;
-it does not assign ranks yet.
-
-Expected:
-15 campaigns.
-7,887 installs.
-5,652 registrations.
-A$33,450.00 advertising spend.
-*/
-
-
-
-
--- 5.6 — Ranking Analysis / Campaign Performance
--- 5.6.2 — Rank Campaigns by Installs
--- Business question: How do Midnight Arcade's 15 marketing campaigns rank from highest to lowest based on total app installations?
--- Task: Rank campaigns by installation volume.
--- (Give each campaign a position based on its total installs.)
-
-WITH Campaign_Installs AS
-(
-    SELECT
-        f.Campaign_ID,
-        c.Campaign_Name,
-
-        SUM(f.Installs) AS Total_Installs
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_Campaign_Staging AS c
-        ON f.Campaign_ID = c.Campaign_ID
-
-    GROUP BY
-        f.Campaign_ID,
-        c.Campaign_Name
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Total_Installs,
-
-    RANK() OVER (ORDER BY Total_Installs DESC)
-        AS Install_Rank
-
-FROM Campaign_Installs
-
-ORDER BY
-    Install_Rank,
-    Campaign_ID;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE marketing campaign.
-
-Total_Installs:
-The number of installs generated by the campaign.
-
-Install_Rank:
-The campaign's position based on total installs.
-
-Rank 1 = Highest installation volume.
-
-RANK() gives the same rank to campaigns
-with equal installs and skips the next position.
-
-The business can identify which campaigns
-generate the largest installation volumes.
-
-IMPORTANT:
-This measures acquisition volume,
-not advertising cost efficiency.
-
-Expected:
-15 campaigns.
-Google Game Search = Rank 1.
-Championship Interest List = Rank 15.
-*/
-
-
-
-
--- 5.6 — Ranking Analysis / Campaign Performance
--- 5.6.3 — Rank Campaigns by Cost Efficiency
--- Business question: How do marketing campaigns rank from most to least cost-efficient based on CPI?
--- Task: Rank campaigns by cost per install.
--- (Give the cheapest valid cost per install first place.)
-
-WITH Campaign_Performance AS
-(
-    SELECT
-        f.Campaign_ID,
-        c.Campaign_Name,
-
-        SUM(f.Ad_Spend) AS Total_Ad_Spend,
-        SUM(f.Installs) AS Total_Installs
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_Campaign_Staging AS c
-        ON f.Campaign_ID = c.Campaign_ID
-
-    GROUP BY
-        f.Campaign_ID,
-        c.Campaign_Name
-),
-
-Campaign_Costs AS
-(
-    SELECT
-        Campaign_ID,
-        Campaign_Name,
-        Total_Installs,
-
-        Total_Ad_Spend / NULLIF(Total_Installs, 0)
-            AS Cost_Per_Install
-
-    FROM Campaign_Performance
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Total_Installs,
-
-    ROUND(Cost_Per_Install, 2)
-        AS Cost_Per_Install,
-
-    CASE
-        WHEN Cost_Per_Install IS NULL THEN NULL
-
-        ELSE RANK() OVER
-        (
-            ORDER BY
-                CASE WHEN Cost_Per_Install IS NULL
-                    THEN 1 ELSE 0 END,
-                Cost_Per_Install ASC
-        )
-    END AS Efficiency_Rank
-
-FROM Campaign_Costs
-ORDER BY
-    CASE WHEN Total_Installs = 0 THEN 1 ELSE 0 END,
-    Cost_Per_Install ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE marketing campaign.
-
-Cost_Per_Install:
-Advertising spend divided by installs.
-
-Efficiency_Rank:
-The campaign's position based on CPI.
-
-Rank 1 = Lowest valid CPI.
-Higher ranks = More expensive installs.
-
-Campaigns with no installs have NULL CPI.
-They are not assigned an efficiency rank.
-
-Ranking uses unrounded CPI values
-to avoid artificial ties caused by rounding.
-
-IMPORTANT:
-A NULL CPI does not mean free installs
-or superior cost efficiency.
-
-This ranking measures acquisition cost,
-not profitability or customer quality.
-
-Expected:
-15 campaigns.
-14 valid CPI rankings.
-1 undefined CPI.
-*/
-
-
-
-
--- 5.6 — Ranking Analysis / Campaign Performance
--- 5.6.4 — Identify the Top Three Campaigns
--- Business question: Which three marketing campaigns generated the highest number of app installs?
--- Task: Identify the top three campaigns by installs.
--- (Find the three campaigns bringing in the most installs.)
-
-WITH Campaign_Installs AS
-(
-    SELECT
-        f.Campaign_ID,
-        c.Campaign_Name,
-
-        SUM(f.Installs) AS Total_Installs
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_Campaign_Staging AS c
-        ON f.Campaign_ID = c.Campaign_ID
-
-    GROUP BY
-        f.Campaign_ID,
-        c.Campaign_Name
-),
-
-Campaign_Rankings AS
-(
-    SELECT
-        Campaign_ID,
-        Campaign_Name,
-        Total_Installs,
-
-        RANK() OVER (ORDER BY Total_Installs DESC)
-            AS Install_Rank
-
-    FROM Campaign_Installs
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Total_Installs,
-    Install_Rank
-
-FROM Campaign_Rankings
-
-WHERE Install_Rank <= 3
-
-ORDER BY
-    Install_Rank,
-    Campaign_ID;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE top-ranked campaign.
-
-First CTE:
-Calculates installs for all 15 campaigns.
-
-Second CTE:
-Ranks campaigns from highest to lowest installs.
-
-Final SELECT:
-Returns campaigns ranked 1, 2 or 3.
-
-These campaigns generate the highest
-installation volumes in the dataset.
-
-IMPORTANT:
-RANK() includes ties at qualifying ranks,
-so more than three rows are possible.
-
-High installation volume does not necessarily
-mean low acquisition cost or high profitability.
-*/
-
-
--- 5.6 — Ranking Analysis / Campaign Performance
--- 5.6.5 — Identify the Bottom Three Campaigns
--- Business question: Which three marketing campaigns generated the fewest app installs?
--- Task: Identify the bottom three campaigns by installs.
--- (Find the three campaigns with the fewest installs.)
-
-WITH Campaign_Installs AS
-(
-    SELECT
-        f.Campaign_ID,
-        c.Campaign_Name,
-
-        SUM(f.Installs) AS Total_Installs
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_Campaign_Staging AS c
-        ON f.Campaign_ID = c.Campaign_ID
-
-    GROUP BY
-        f.Campaign_ID,
-        c.Campaign_Name
-),
-
-Campaign_Rankings AS
-(
-    SELECT
-        Campaign_ID,
-        Campaign_Name,
-        Total_Installs,
-
-        RANK() OVER (ORDER BY Total_Installs ASC)
-            AS Bottom_Rank
-
-    FROM Campaign_Installs
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Total_Installs,
-    Bottom_Rank
-
-FROM Campaign_Rankings
-
-WHERE Bottom_Rank <= 3
-
-ORDER BY
-    Bottom_Rank,
-    Campaign_ID;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE bottom-ranked campaign.
-
-First CTE:
-Calculates installs for all campaigns.
-
-Second CTE:
-Ranks campaigns from FEWEST to MOST installs.
-
-Final SELECT:
-Returns the three lowest installation ranks.
-
-Rank 1 = Fewest installs.
-Rank 3 = Third-fewest installs.
-
-IMPORTANT:
-RANK() includes ties, potentially returning
-more than three campaigns.
-
-A low-install campaign is not automatically
-unsuccessful if its actual objective was
-awareness, waitlist signups or another KPI.
-*/
-
-
-
-
--- 5.6 — Ranking Analysis / Campaign Performance
--- 5.6.6 — Compare Campaign Rankings Using Different Metrics
--- Business question: How do campaign rankings differ when measured by installation volume versus cost per install?
--- Task: Compare volume rankings against efficiency rankings.
--- (See how each campaign's position changes when we change the metric.)
-
-WITH Campaign_Performance AS
-(
-    SELECT
-        f.Campaign_ID,
-        c.Campaign_Name,
-
-        SUM(f.Installs) AS Total_Installs,
-        SUM(f.Ad_Spend) AS Total_Ad_Spend
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_Campaign_Staging AS c
-        ON f.Campaign_ID = c.Campaign_ID
-
-    GROUP BY
-        f.Campaign_ID,
-        c.Campaign_Name
-),
-
-Campaign_Costs AS
-(
-    SELECT
-        Campaign_ID,
-        Campaign_Name,
-        Total_Installs,
-
-        Total_Ad_Spend / NULLIF(Total_Installs, 0)
-            AS Cost_Per_Install
-
-    FROM Campaign_Performance
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Total_Installs,
-
-    RANK() OVER (ORDER BY Total_Installs DESC)
-        AS Install_Rank,
-
-    ROUND(Cost_Per_Install, 2)
-        AS Cost_Per_Install,
-
-    CASE
-        WHEN Cost_Per_Install IS NULL THEN NULL
-        ELSE RANK() OVER
-        (
-            ORDER BY
-                CASE WHEN Cost_Per_Install IS NULL
-                    THEN 1 ELSE 0 END,
-                Cost_Per_Install ASC
-        )
-    END AS Efficiency_Rank
-
-FROM Campaign_Costs
-
-ORDER BY
-    Total_Installs DESC,
-    Campaign_ID;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE marketing campaign.
-
-Install_Rank:
-Rank 1 generates the MOST installs.
-
-Efficiency_Rank:
-Rank 1 has the LOWEST valid cost per install.
-
-These rankings measure different things.
-
-A campaign may generate many installs
-without having the cheapest CPI.
-
-A campaign may have few installs
-but acquire each install at a low cost.
-
-Campaigns with zero installs receive NULL CPI
-and NULL efficiency rank.
-
-IMPORTANT:
-The rankings use unrounded CPI values.
-The final ORDER BY uses installation volume
-to avoid referencing a newly calculated alias.
-
-Expected:
-15 campaigns.
-14 valid efficiency rankings.
-1 NULL efficiency rank.
-*/
-
-
-
-
--- 5.7 — Diagnostic Analysis / Conversion Problems
--- 5.7.1 — Calculate Campaign Conversion Rates
--- Business question: Which campaigns convert impressions into clicks, clicks into installs, and installs into registrations most effectively?
--- Task: Calculate conversion rates for each campaign.
--- (Find where customers move successfully through the funnel.)
-
-WITH Campaign_Performance AS
-(
-    SELECT
-        f.Campaign_ID,
-        c.Campaign_Name,
-
-        SUM(f.Impressions) AS Total_Impressions,
-        SUM(f.Clicks) AS Total_Clicks,
-        SUM(f.Installs) AS Total_Installs,
-
-        SUM(f.Attributed_Registrations)
-            AS Total_Registrations
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_Campaign_Staging AS c
-        ON f.Campaign_ID = c.Campaign_ID
-
-    GROUP BY
-        f.Campaign_ID,
-        c.Campaign_Name
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-
-    Total_Impressions,
-    Total_Clicks,
-    Total_Installs,
-    Total_Registrations,
-
-    ROUND(100.0 * Total_Clicks
-        / NULLIF(Total_Impressions, 0), 2)
-        AS CTR_Percent,
-
-    ROUND(100.0 * Total_Installs
-        / NULLIF(Total_Clicks, 0), 2)
-        AS Install_Rate_Percent,
-
-    ROUND(100.0 * Total_Registrations
-        / NULLIF(Total_Installs, 0), 2)
-        AS Registration_Rate_Percent
-
-FROM Campaign_Performance
-
-ORDER BY
-    Install_Rate_Percent DESC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE marketing campaign.
-
-CTR_Percent:
-The percentage of impressions producing clicks.
-
-Install_Rate_Percent:
-The percentage of clicks producing installs.
-
-Registration_Rate_Percent:
-The ratio of registrations to installs.
-
-These three measures describe different
-stages of the marketing conversion funnel.
-
-The business can identify campaigns with
-strong engagement but weaker conversion,
-or strong conversion despite fewer clicks.
-
-NULLIF prevents division by zero.
-
-IMPORTANT:
-These are aggregate attributed funnel ratios,
-not individual-user conversion probabilities.
-
-Different campaign objectives may require
-different performance benchmarks.
-
-Expected:
-15 campaigns.
-Overall CTR = 2.24%.
-Overall Install Rate = 16.86%.
-Overall Registration Rate = 71.66%.
-*/
-
-
-
--- 5.7 — Diagnostic Analysis / Conversion Problems
--- 5.7.2 — Calculate City Conversion Rates
--- Business question: Which Australian cities convert impressions into clicks, clicks into installs, and installs into registrations most effectively?
--- Task: Calculate funnel conversion rates by city.
--- (Find how well advertising works in each city.)
-
-WITH City_Performance AS
-(
-    SELECT
-        g.City,
-
-        SUM(f.Impressions) AS Total_Impressions,
-        SUM(f.Clicks) AS Total_Clicks,
-        SUM(f.Installs) AS Total_Installs,
-
-        SUM(f.Attributed_Registrations)
-            AS Total_Registrations
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_Geography_Staging AS g
-        ON f.Country_ID = g.Country_ID
-
-    GROUP BY
-        g.City
-)
-
-SELECT
-    City,
-    Total_Impressions,
-    Total_Clicks,
-    Total_Installs,
-    Total_Registrations,
-
-    ROUND(100.0 * Total_Clicks
-        / NULLIF(Total_Impressions, 0), 2)
-        AS CTR_Percent,
-
-    ROUND(100.0 * Total_Installs
-        / NULLIF(Total_Clicks, 0), 2)
-        AS Install_Rate_Percent,
-
-    ROUND(100.0 * Total_Registrations
-        / NULLIF(Total_Installs, 0), 2)
-        AS Registration_Rate_Percent
-
-FROM City_Performance
-
-ORDER BY
-    Install_Rate_Percent DESC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE Australian city.
-
-CTR_Percent:
-Percentage of impressions resulting in clicks.
-
-Install_Rate_Percent:
-Percentage of clicks resulting in installs.
-
-Registration_Rate_Percent:
-Registrations divided by installs.
-
-The business can compare marketing funnel
-performance across different Australian cities.
-
-A city with strong CTR but weak Install Rate
-may require further investigation.
-
-IMPORTANT:
-High conversion rates do not automatically
-mean high installation volume or profitability.
-
-These are aggregate attributed funnel ratios.
-
-Expected:
-5 Australian cities.
-Overall CTR = 2.24%.
-Overall Install Rate = 16.86%.
-Overall Registration Rate = 71.66%.
-*/
-
--- 5.7 — Diagnostic Analysis / Conversion Problems
--- 5.7.3 — Calculate Platform Conversion Rates
--- Business question: How do Android and iOS compare in converting impressions into clicks, clicks into installs, and installs into registrations?
--- Task: Calculate conversion rates for each platform.
--- (Find which platform moves users through the funnel better.)
-
-WITH Platform_Performance AS
-(
-    SELECT
-        p.Platform_Name,
-
-        SUM(f.Impressions) AS Total_Impressions,
-        SUM(f.Clicks) AS Total_Clicks,
-        SUM(f.Installs) AS Total_Installs,
-
-        SUM(f.Attributed_Registrations)
-            AS Total_Registrations
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_Platform_Staging AS p
-        ON f.Platform_ID = p.Platform_ID
-
-    GROUP BY
-        p.Platform_Name
-)
-
-SELECT
-    Platform_Name,
-    Total_Impressions,
-    Total_Clicks,
-    Total_Installs,
-    Total_Registrations,
-
-    ROUND(100.0 * Total_Clicks
-        / NULLIF(Total_Impressions, 0), 2)
-        AS CTR_Percent,
-
-    ROUND(100.0 * Total_Installs
-        / NULLIF(Total_Clicks, 0), 2)
-        AS Install_Rate_Percent,
-
-    ROUND(100.0 * Total_Registrations
-        / NULLIF(Total_Installs, 0), 2)
-        AS Registration_Rate_Percent
-
-FROM Platform_Performance
-
-ORDER BY
-    Install_Rate_Percent DESC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE mobile platform.
-
-CTR_Percent:
-Percentage of impressions generating clicks.
-
-Install_Rate_Percent:
-Percentage of clicks generating installs.
-
-Registration_Rate_Percent:
-Registrations divided by installs.
-
-The business can compare Android and iOS
-at three different marketing funnel stages.
-
-A platform may generate stronger engagement
-but weaker installation or registration rates.
-
-IMPORTANT:
-These are aggregate attributed funnel ratios.
-
-Differences between platforms do not
-automatically establish their causes.
-
-Expected:
-2 platform rows: Android and iOS.
-
-Combined totals:
-Impressions = 2,085,345.
-Clicks = 46,786.
-Installs = 7,887.
-Registrations = 5,652.
-*/
-
-
-
-
--- 5.7 — Diagnostic Analysis / Conversion Problems
--- 5.7.4 — Compare Each Group Against a Suitable Benchmark
--- Business question: Which Australian cities perform above or below the overall click-to-install conversion benchmark?
--- Task: Compare city installation rates against the business benchmark.
--- (Find which cities convert clicks into installs better than average.)
-
-WITH City_Performance AS
-(
-    SELECT
-        g.City,
-
-        SUM(f.Clicks) AS Total_Clicks,
-        SUM(f.Installs) AS Total_Installs
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_Geography_Staging AS g
-        ON f.Country_ID = g.Country_ID
-
-    GROUP BY
-        g.City
-),
-
-City_Benchmarks AS
-(
-    SELECT
-        City,
-        Total_Clicks,
-        Total_Installs,
-
-        100.0 * Total_Installs
-            / NULLIF(Total_Clicks, 0)
-            AS City_Install_Rate,
-
-        100.0 * SUM(Total_Installs) OVER ()
-            / NULLIF(SUM(Total_Clicks) OVER (), 0)
-            AS Overall_Install_Rate
-
-    FROM City_Performance
-)
-
-SELECT
-    City,
-    Total_Clicks,
-    Total_Installs,
-
-    ROUND(City_Install_Rate, 2)
-        AS City_Install_Rate_Percent,
-
-    ROUND(Overall_Install_Rate, 2)
-        AS Overall_Install_Rate_Percent,
-
-    CASE
-        WHEN City_Install_Rate IS NULL
-          OR Overall_Install_Rate IS NULL
-            THEN 'Insufficient Data'
-
-        WHEN City_Install_Rate > Overall_Install_Rate
-            THEN 'Above Benchmark'
-
-        WHEN City_Install_Rate < Overall_Install_Rate
-            THEN 'Below Benchmark'
-
-        ELSE 'At Benchmark'
-    END AS Benchmark_Status
-
-FROM City_Benchmarks
-
-ORDER BY
-    City_Install_Rate_Percent DESC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE Australian city.
-
-City_Install_Rate:
-The city's percentage of clicks producing installs.
-
-Overall_Install_Rate:
-The business-wide click-to-install percentage,
-calculated using all clicks and installs.
-
-Benchmark_Status:
-Labels each city above or below that benchmark.
-
-IMPORTANT:
-We compare unrounded rates for accuracy.
-
-The overall benchmark is weighted by total clicks,
-not calculated by averaging city percentages.
-
-Above or below benchmark does not establish
-statistical significance or explain causation.
-
-Expected:
-5 Australian cities.
-Overall installation rate = 16.86%.
-*/
-
-
--- 5.7 — Diagnostic Analysis / Conversion Problems
--- 5.7.5 — Identify Statistically Descriptive Performance Gaps
--- Business question: How far is each city's installation rate from the overall benchmark?
--- Task: Calculate conversion gaps in percentage points.
--- (Find how much better or worse each city converts.)
-
-WITH City_Performance AS
-(
-    SELECT
-        g.City,
-
-        SUM(f.Clicks) AS Total_Clicks,
-        SUM(f.Installs) AS Total_Installs
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_Geography_Staging AS g
-        ON f.Country_ID = g.Country_ID
-
-    GROUP BY
-        g.City
-),
-
-City_Benchmarks AS
-(
-    SELECT
-        City,
-        Total_Clicks,
-        Total_Installs,
-
-        100.0 * Total_Installs
-            / NULLIF(Total_Clicks, 0)
-            AS City_Install_Rate,
-
-        100.0 * SUM(Total_Installs) OVER ()
-            / NULLIF(SUM(Total_Clicks) OVER (), 0)
-            AS Overall_Install_Rate
-
-    FROM City_Performance
-)
-
-SELECT
-    City,
-    Total_Clicks,
-    Total_Installs,
-
-    ROUND(City_Install_Rate, 2)
-        AS City_Install_Rate_Percent,
-
-    ROUND(Overall_Install_Rate, 2)
-        AS Overall_Install_Rate_Percent,
-
-    ROUND(City_Install_Rate - Overall_Install_Rate, 2)
-        AS Gap_Percentage_Points
-
-FROM City_Benchmarks
-
-ORDER BY Gap_Percentage_Points DESC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE Australian city.
-
-City_Install_Rate:
-The city's click-to-install conversion rate.
-
-Overall_Install_Rate:
-The business-wide conversion benchmark.
-
-Gap_Percentage_Points:
-The city's rate minus the overall benchmark.
-
-Positive = City performs above benchmark.
-Negative = City performs below benchmark.
-Zero = City matches the benchmark.
-
-IMPORTANT:
-Percentage-point differences are not the same
-as percentage growth rates.
-
-These are descriptive performance gaps,
-not statistical significance tests.
-
-Expected:
-5 cities.
-Overall benchmark approximately 16.86%.
-*/
-
-
-
-
-
-SELECT DISTINCT
-    g.City,
-
-    SUM(f.Clicks) OVER (PARTITION BY g.City)
-        AS Total_Clicks,
-
-    SUM(f.Installs) OVER (PARTITION BY g.City)
-        AS Total_Installs
-
-FROM Fact_Marketing_Staging AS f
-
-INNER JOIN Dim_Geography_Staging AS g
-    ON f.Country_ID = g.Country_ID
-
-ORDER BY g.City;
-
-
-
-
--- 5.7 — Diagnostic Analysis / Conversion Problems
--- 5.7.6 — Flag Areas Requiring Further Investigation
--- Business question: Which cities fall below the overall click-to-install conversion benchmark?
--- Task: Flag cities requiring further investigation.
--- (Find which cities need a closer look.)
-
-WITH City_Performance AS
-(
-    SELECT
-        g.City,
-
-        SUM(f.Clicks) AS Total_Clicks,
-        SUM(f.Installs) AS Total_Installs
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_Geography_Staging AS g
-        ON f.Country_ID = g.Country_ID
-
-    GROUP BY
-        g.City
-),
-
-City_Benchmarks AS
-(
-    SELECT
-        City,
-        Total_Clicks,
-        Total_Installs,
-
-        100.0 * Total_Installs
-            / NULLIF(Total_Clicks, 0)
-            AS City_Install_Rate,
-
-        100.0 * SUM(Total_Installs) OVER ()
-            / NULLIF(SUM(Total_Clicks) OVER (), 0)
-            AS Overall_Install_Rate
-
-    FROM City_Performance
-)
-
-SELECT
-    City,
-
-    ROUND(City_Install_Rate, 2)
-        AS City_Install_Rate_Percent,
-
-    ROUND(Overall_Install_Rate, 2)
-        AS Overall_Install_Rate_Percent,
-
-    ROUND(City_Install_Rate - Overall_Install_Rate, 2)
-        AS Gap_Percentage_Points,
-
-    CASE
-        WHEN City_Install_Rate IS NULL
-          OR Overall_Install_Rate IS NULL
-            THEN 'Insufficient Data'
-
-        WHEN City_Install_Rate < Overall_Install_Rate
-            THEN 'Requires Investigation'
-
-        ELSE 'Meets Benchmark'
-    END AS Investigation_Flag
-
-FROM City_Benchmarks
-
-ORDER BY
-    City_Install_Rate ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE Australian city.
-
-Gap_Percentage_Points:
-How far each city's conversion rate is
-above or below the overall benchmark.
-
-Requires Investigation:
-The city's conversion rate is below benchmark.
-
-Meets Benchmark:
-The city meets or exceeds the benchmark.
-
-Insufficient Data:
-The conversion rate cannot be calculated.
-
-IMPORTANT:
-These flags identify areas for further analysis.
-They do not prove that a city has a marketing problem.
-
-Differences may reflect audience characteristics,
-campaign mix, platforms or other factors.
-*/
-
--- 5.7 — Diagnostic Analysis / Conversion Problems
--- 5.7.6 — Flag Areas Requiring Further Investigation
--- Business question: Which cities fall below the overall click-to-install conversion benchmark?
--- Task: Flag cities requiring further investigation.
--- (Find which cities need a closer look.)
-
-WITH City_Performance AS
-(
-    SELECT
-        g.City,
-
-        SUM(f.Clicks) AS Total_Clicks,
-        SUM(f.Installs) AS Total_Installs
-
-    FROM Fact_Marketing_Staging AS f
-
-    INNER JOIN Dim_Geography_Staging AS g
-        ON f.Country_ID = g.Country_ID
-
-    GROUP BY
-        g.City
-),
-
-City_Benchmarks AS
-(
-    SELECT
-        City,
-        Total_Clicks,
-        Total_Installs,
-
-        100.0 * Total_Installs
-            / NULLIF(Total_Clicks, 0)
-            AS City_Install_Rate,
-
-        100.0 * SUM(Total_Installs) OVER ()
-            / NULLIF(SUM(Total_Clicks) OVER (), 0)
-            AS Overall_Install_Rate
-
-    FROM City_Performance
-)
-
-SELECT
-    City,
-
-    ROUND(City_Install_Rate, 2)
-        AS City_Install_Rate_Percent,
-
-    ROUND(Overall_Install_Rate, 2)
-        AS Overall_Install_Rate_Percent,
-
-    ROUND(City_Install_Rate - Overall_Install_Rate, 2)
-        AS Gap_Percentage_Points,
-
-    CASE
-        WHEN City_Install_Rate IS NULL
-          OR Overall_Install_Rate IS NULL
-            THEN 'Insufficient Data'
-
-        WHEN City_Install_Rate < Overall_Install_Rate
-            THEN 'Requires Investigation'
-
-        ELSE 'Meets Benchmark'
-    END AS Investigation_Flag
-
-FROM City_Benchmarks
-
-ORDER BY
-    City_Install_Rate ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row represents ONE Australian city.
-
-Gap_Percentage_Points:
-How far each city's conversion rate is
-above or below the overall benchmark.
-
-Requires Investigation:
-The city's conversion rate is below benchmark.
-
-Meets Benchmark:
-The city meets or exceeds the benchmark.
-
-Insufficient Data:
-The conversion rate cannot be calculated.
-
-IMPORTANT:
-These flags identify areas for further analysis.
-They do not prove that a city has a marketing problem.
-
-Differences may reflect audience characteristics,
-campaign mix, platforms or other factors.
-*/
-
-
-
--- 5.8 — Data-Quality Analysis / Business Reliability
--- 5.8.1 — Identify Unresolved NULL Values in Important Metrics
--- Business question: Are unresolved NULL values affecting our core marketing KPIs?
--- Task: Count missing values in important analytical columns.
--- (Check whether any important marketing numbers are missing.)
-
-SELECT
-    COUNT(*) AS Total_Observations,
-
-    SUM(CASE WHEN Impressions IS NULL
-        THEN 1 ELSE 0 END) AS Missing_Impressions,
-
-    SUM(CASE WHEN Clicks IS NULL
-        THEN 1 ELSE 0 END) AS Missing_Clicks,
-
-    SUM(CASE WHEN Installs IS NULL
-        THEN 1 ELSE 0 END) AS Missing_Installs,
-
-    SUM(CASE WHEN Attributed_Registrations IS NULL
-        THEN 1 ELSE 0 END) AS Missing_Registrations,
-
-    SUM(CASE WHEN Ad_Spend IS NULL
-        THEN 1 ELSE 0 END) AS Missing_Ad_Spend,
-
-    SUM(CASE
-        WHEN Impressions IS NULL
-          OR Clicks IS NULL
-          OR Installs IS NULL
-          OR Attributed_Registrations IS NULL
-          OR Ad_Spend IS NULL
-        THEN 1 ELSE 0
-    END) AS Observations_With_Missing_Metrics
-
-FROM Fact_Marketing_Staging;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-The result contains ONE summary row.
-
-Each Missing_ column counts how many observations
-have NULL in that specific marketing metric.
-
-Observations_With_Missing_Metrics:
-Counts records with at least one missing
-important marketing metric.
-
-A record with multiple missing metrics
-is counted only once in this final column.
-
-IMPORTANT:
-NULL means the value is missing or unknown.
-Zero is not the same as NULL.
-
-SUM() can ignore NULL values, which means
-missing data may distort reported KPIs.
-
-Investigate missing values before deciding
-whether to clean, exclude or retain records.
-*/
-
-
-
-
--- 5.8 — Data-Quality Analysis / Business Reliability
--- 5.8.2 — Identify Invalid or Contradictory Business Values
--- Business question: Are any marketing metrics negative or logically inconsistent?
--- Task: Count invalid and contradictory marketing observations.
--- (Find numbers that break our basic marketing rules.)
-
-SELECT
-    COUNT(*) AS Total_Observations,
-
-    SUM(CASE
-        WHEN Impressions < 0 OR Clicks < 0
-          OR Installs < 0
-          OR Attributed_Registrations < 0
-          OR Ad_Spend < 0
-        THEN 1 ELSE 0
-    END) AS Negative_Value_Records,
-
-    SUM(CASE
-        WHEN Clicks > Impressions
-        THEN 1 ELSE 0
-    END) AS Clicks_Exceed_Impressions,
-
-    SUM(CASE
-        WHEN Impressions = 0 AND Clicks > 0
-        THEN 1 ELSE 0
-    END) AS Clicks_Without_Impressions,
-
-    SUM(CASE
-        WHEN Clicks = 0 AND Installs > 0
-        THEN 1 ELSE 0
-    END) AS Installs_Without_Clicks,
-
-    SUM(CASE
-        WHEN Installs = 0
-         AND Attributed_Registrations > 0
-        THEN 1 ELSE 0
-    END) AS Registrations_Without_Installs
-
-FROM Fact_Marketing_Staging;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-The result contains ONE summary row.
-
-Negative_Value_Records:
-Observations containing negative marketing metrics.
-
-Clicks_Exceed_Impressions:
-Observations with more clicks than impressions.
-
-Clicks_Without_Impressions:
-Clicks recorded despite zero impressions.
-
-Installs_Without_Clicks:
-Installs recorded despite zero clicks.
-
-Registrations_Without_Installs:
-Registrations recorded despite zero installs.
-
-IMPORTANT:
-These are diagnostic checks, not automatic
-proof that each flagged record is erroneous.
-
-Attribution timing, organic activity and
-different measurement windows may explain
-some apparent funnel contradictions.
-
-Investigate flagged records before modifying data.
-*/
-
-
-
--- 5.8 — Data-Quality Analysis / Business Reliability
--- 5.8.3 — Identify Remaining Duplicate or Relationship Exceptions
--- Business question: Are any marketing IDs duplicated or dimension relationships broken?
--- Task: Count duplicate IDs and unmatched foreign keys.
--- (Find repeated observation IDs or missing dimension matches.)
-
-WITH Relationship_Check AS
-(
-    SELECT
-        f.Marketing_Performance_ID,
-
-        ROW_NUMBER() OVER
-        (
-            PARTITION BY f.Marketing_Performance_ID
-            ORDER BY f.Marketing_Performance_ID
-        ) AS Duplicate_Row_Number,
-
-        CASE WHEN d.Date_ID IS NULL
-            THEN 1 ELSE 0 END AS Date_Exception,
-
-        CASE WHEN c.Campaign_ID IS NULL
-            THEN 1 ELSE 0 END AS Campaign_Exception,
-
-        CASE WHEN g.Country_ID IS NULL
-            THEN 1 ELSE 0 END AS Geography_Exception,
-
-        CASE WHEN p.Platform_ID IS NULL
-            THEN 1 ELSE 0 END AS Platform_Exception,
-
-        CASE WHEN s.CustomerSegment_ID IS NULL
-            THEN 1 ELSE 0 END AS Segment_Exception
-
-    FROM Fact_Marketing_Staging AS f
-
-    LEFT JOIN Dim_Date_Staging AS d
-        ON f.Date_ID = d.Date_ID
-
-    LEFT JOIN Dim_Campaign_Staging AS c
-        ON f.Campaign_ID = c.Campaign_ID
-
-    LEFT JOIN Dim_Geography_Staging AS g
-        ON f.Country_ID = g.Country_ID
-
-    LEFT JOIN Dim_Platform_Staging AS p
-        ON f.Platform_ID = p.Platform_ID
-
-    LEFT JOIN Dim_CustomerSegment_Staging AS s
-        ON f.CustomerSegment_ID = s.CustomerSegment_ID
-)
-
-SELECT
-    COUNT(*) AS Total_Observations,
-
-    SUM(CASE WHEN Duplicate_Row_Number > 1
-        THEN 1 ELSE 0 END) AS Duplicate_ID_Records,
-
-    SUM(Date_Exception) AS Unmatched_Date_Records,
-    SUM(Campaign_Exception) AS Unmatched_Campaign_Records,
-    SUM(Geography_Exception) AS Unmatched_Geography_Records,
-    SUM(Platform_Exception) AS Unmatched_Platform_Records,
-    SUM(Segment_Exception) AS Unmatched_Segment_Records,
-
-    SUM(CASE
-        WHEN Date_Exception = 1
-          OR Campaign_Exception = 1
-          OR Geography_Exception = 1
-          OR Platform_Exception = 1
-          OR Segment_Exception = 1
-        THEN 1 ELSE 0
-    END) AS Observations_With_Broken_Relationships
-
-FROM Relationship_Check;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-The result contains ONE summary row.
-
-Duplicate_ID_Records:
-Counts additional observations sharing
-the same Marketing_Performance_ID.
-
-Unmatched_..._Records:
-Counts observations without a matching
-record in each dimension table.
-
-Observations_With_Broken_Relationships:
-Counts observations with at least ONE
-unmatched dimension relationship.
-
-An observation with several broken
-relationships is counted only once here.
-
-IMPORTANT:
-LEFT JOIN preserves marketing observations
-even if a dimension match is missing.
-
-ROW_NUMBER() identifies repeated IDs.
-
-This check assumes dimension keys are unique,
-as established during earlier validation.
-
-Expected:
-10,000 observations.
-Zero duplicate ID records.
-Zero unmatched relationship records.
-*/
-
-
-
--- 5.8 — Data-Quality Analysis / Business Reliability
--- 5.8.4 — Calculate the Number of Affected Records
--- Business question: How many marketing observations have at least one unresolved data-quality issue, and what percentage do they represent?
--- Task: Calculate total affected records and their percentage.
--- (Find how much of our marketing data has problems.)
-
-WITH Quality_Check AS
-(
-    SELECT
-        f.Marketing_Performance_ID,
-
-        ROW_NUMBER() OVER
-        (
-            PARTITION BY f.Marketing_Performance_ID
-            ORDER BY f.Marketing_Performance_ID
-        ) AS Duplicate_Row_Number,
-
-        CASE
-            WHEN f.Impressions IS NULL
-              OR f.Clicks IS NULL
-              OR f.Installs IS NULL
-              OR f.Attributed_Registrations IS NULL
-              OR f.Ad_Spend IS NULL
-              OR f.Impressions < 0
-              OR f.Clicks < 0
-              OR f.Installs < 0
-              OR f.Attributed_Registrations < 0
-              OR f.Ad_Spend < 0
-              OR f.Clicks > f.Impressions
-              OR f.Installs > f.Clicks
-              OR f.Attributed_Registrations > f.Installs
-              OR d.Date_ID IS NULL
-              OR c.Campaign_ID IS NULL
-              OR g.Country_ID IS NULL
-              OR p.Platform_ID IS NULL
-              OR s.CustomerSegment_ID IS NULL
-            THEN 1 ELSE 0
-        END AS Quality_Issue_Flag
-
-    FROM Fact_Marketing_Staging AS f
-
-    LEFT JOIN Dim_Date_Staging AS d
-        ON f.Date_ID = d.Date_ID
-
-    LEFT JOIN Dim_Campaign_Staging AS c
-        ON f.Campaign_ID = c.Campaign_ID
-
-    LEFT JOIN Dim_Geography_Staging AS g
-        ON f.Country_ID = g.Country_ID
-
-    LEFT JOIN Dim_Platform_Staging AS p
-        ON f.Platform_ID = p.Platform_ID
-
-    LEFT JOIN Dim_CustomerSegment_Staging AS s
-        ON f.CustomerSegment_ID = s.CustomerSegment_ID
-),
-
-Affected_Records AS
-(
-    SELECT
-        Marketing_Performance_ID,
-
-        CASE
-            WHEN Duplicate_Row_Number > 1
-              OR Quality_Issue_Flag = 1
-            THEN 1 ELSE 0
-        END AS Is_Affected
-
-    FROM Quality_Check
-)
-
-SELECT
-    COUNT(*) AS Total_Observations,
-
-    SUM(Is_Affected) AS Affected_Observations,
-
-    COUNT(*) - SUM(Is_Affected)
-        AS Unaffected_Observations,
-
-    ROUND(100.0 * SUM(Is_Affected) / NULLIF(COUNT(*), 0), 2)
-        AS Affected_Percent
-
-FROM Affected_Records;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-The result contains ONE summary row.
-
-First CTE:
-Checks for NULLs, invalid values,
-duplicate IDs and broken relationships.
-
-Second CTE:
-Flags observations with any detected issue.
-
-Final SELECT:
-Counts affected and unaffected observations
-and calculates the affected percentage.
-
-An observation with several problems
-is counted only once.
-
-IMPORTANT:
-This combines our previously established
-data-quality screening rules.
-
-It assumes dimension keys are unique.
-
-A zero result means no issues were detected
-by these checks, not that every possible
-data-quality problem has been ruled out.
-*/
-
-
-
--- 5.8 — Data-Quality Analysis / Business Reliability
--- 5.8.5 — Assess Which Exceptions Could Affect KPI Reliability
--- Business question: Do unresolved data-quality exceptions threaten the reliability of Midnight Arcade's core KPIs?
--- Task: Assess KPI reliability using data-quality results.
--- (Check whether missing or invalid numbers could affect our KPIs.)
-
-WITH KPI_Quality AS
-(
-    SELECT
-        COUNT(*) AS Total_Observations,
-
-        SUM(CASE
-            WHEN Impressions IS NULL OR Impressions < 0
-            THEN 1 ELSE 0
-        END) AS Impression_Issues,
-
-        SUM(CASE
-            WHEN Clicks IS NULL OR Clicks < 0
-              OR Clicks > Impressions
-            THEN 1 ELSE 0
-        END) AS Click_Issues,
-
-        SUM(CASE
-            WHEN Installs IS NULL OR Installs < 0
-              OR Installs > Clicks
-            THEN 1 ELSE 0
-        END) AS Install_Issues,
-
-        SUM(CASE
-            WHEN Attributed_Registrations IS NULL
-              OR Attributed_Registrations < 0
-              OR Attributed_Registrations > Installs
-            THEN 1 ELSE 0
-        END) AS Registration_Issues,
-
-        SUM(CASE
-            WHEN Ad_Spend IS NULL OR Ad_Spend < 0
-            THEN 1 ELSE 0
-        END) AS Ad_Spend_Issues
-
-    FROM Fact_Marketing_Staging
-)
-
-SELECT
-    Total_Observations,
-    Impression_Issues,
-    Click_Issues,
-    Install_Issues,
-    Registration_Issues,
-    Ad_Spend_Issues,
-
-    CASE
-        WHEN Impression_Issues = 0
-         AND Click_Issues = 0
-         AND Install_Issues = 0
-         AND Registration_Issues = 0
-         AND Ad_Spend_Issues = 0
-        THEN 'Passed Quality Checks'
-
-        ELSE 'Requires KPI Investigation'
-    END AS KPI_Reliability_Status
-
-FROM KPI_Quality;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-The result contains ONE summary row.
-
-Each issue column identifies how many observations
-have missing or invalid values affecting that KPI.
-
-Passed Quality Checks:
-All five metrics passed the specified checks.
-
-Requires KPI Investigation:
-At least one metric contains detected exceptions
-that could undermine reported KPIs.
-
-IMPORTANT:
-This assessment is based on the tested rules.
-
-Passing does not establish complete KPI accuracy,
-attribution validity or external reconciliation.
-
-Conversion rates also depend on the reliability
-of their numerator and denominator metrics.
-*/
-
-
-
-/* WE FINISH WHAT WE STARTED */ 
-
--- 6.1 — CTE + Window Average / Overall Benchmark
--- 6.1.1 — Aggregate Campaign Installation Totals
--- Business question: How many total installs did each marketing campaign generate?
--- Task: Calculate total installs for each campaign using a CTE.
--- (Add up all installs belonging to each campaign.)
-
-WITH Campaign_Installs AS (
-    SELECT
-        C.Campaign_ID,
-        C.Campaign_Name,
-        SUM(F.Installs) AS Total_Installs
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Campaign_Staging AS C
-        ON F.Campaign_ID = C.Campaign_ID
-    GROUP BY C.Campaign_ID, C.Campaign_Name
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Total_Installs
-FROM Campaign_Installs
-ORDER BY Total_Installs DESC, Campaign_ID ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row shows the installation volume generated by one campaign.
-The business can identify which campaigns delivered the most installs.
-
-IMPORTANT:
-This measures installation volume, not cost efficiency.
-Confirm the result against the campaign dimension and fact totals.
-*/
-
-
-
--- 6.1 — CTE + Window Average / Overall Benchmark
--- 6.1.2 — Calculate Overall Average Campaign Performance
--- Business question: What is the average installs per campaign?
--- Task: Compare campaign totals against the overall average.
--- (Find each campaign's installs and the average for all campaigns.)
-
-WITH Campaign_Installs AS (
-    SELECT
-        C.Campaign_ID,
-        C.Campaign_Name,
-        SUM(F.Installs) AS Total_Installs
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Campaign_Staging AS C
-        ON F.Campaign_ID = C.Campaign_ID
-    GROUP BY C.Campaign_ID, C.Campaign_Name
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Total_Installs,
-    AVG(CAST(Total_Installs AS DECIMAL(18,2))) OVER()
-        AS Average_Campaign_Installs
-FROM Campaign_Installs
-ORDER BY Total_Installs DESC, Campaign_ID ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row shows a campaign's total installations alongside
-the overall average number of installs per campaign.
-
-The business can identify which campaigns perform above
-or below the benchmark by comparing the two values.
-
-IMPORTANT:
-The average is calculated across campaigns, not fact rows.
-The benchmark includes all campaigns returned by the CTE.
-*/
-
-
-
--- 6.1 — CTE + Window Average / Overall Benchmark
--- 6.1.3 — Calculate Campaign Deviation from Average
--- Business question: How far is each campaign from the average?
--- Task: Calculate the installation gap against the benchmark.
--- (Subtract average installs from each campaign's installs.)
-
-WITH Campaign_Installs AS (
-    SELECT
-        C.Campaign_ID,
-        C.Campaign_Name,
-        SUM(F.Installs) AS Total_Installs
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Campaign_Staging AS C
-        ON F.Campaign_ID = C.Campaign_ID
-    GROUP BY C.Campaign_ID, C.Campaign_Name
-),
-
-Campaign_Benchmark AS (
-    SELECT
-        Campaign_ID,
-        Campaign_Name,
-        Total_Installs,
-        AVG(CAST(Total_Installs AS DECIMAL(18,2))) OVER()
-            AS Average_Campaign_Installs
-    FROM Campaign_Installs
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Total_Installs,
-    Average_Campaign_Installs,
-    ROUND(Total_Installs - Average_Campaign_Installs, 2)
-        AS Installs_Deviation
-FROM Campaign_Benchmark
-ORDER BY Installs_Deviation DESC, Campaign_ID ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Shows how many installs each campaign generated above
-or below the overall campaign average.
-
-Positive deviation = Above average.
-Negative deviation = Below average.
-Zero deviation = Exactly average.
-
-IMPORTANT:
-This measures installation volume, not cost efficiency.
-*/
-
--- 6.1 — CTE + Window Average / Overall Benchmark
--- 6.1.3 — Calculate Campaign Deviation from Average
--- Business question: By how many installs does each Midnight 
---Arcade campaign exceed or fall below the overall campaign average?
--- Task: Calculate the installation gap against the benchmark.
--- (Subtract average installs from each campaign's installs.)
-
-WITH Campaign_Installs AS (
-    SELECT
-        C.Campaign_ID,
-        C.Campaign_Name,
-        SUM(F.Installs) AS Total_Installs
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Campaign_Staging AS C
-        ON F.Campaign_ID = C.Campaign_ID
-    GROUP BY C.Campaign_ID, C.Campaign_Name
-),
-
-Campaign_Benchmark AS (
-    SELECT
-        Campaign_ID,
-        Campaign_Name,
-        Total_Installs,
-        AVG(CAST(Total_Installs AS DECIMAL(18,2))) OVER()
-            AS Average_Campaign_Installs
-    FROM Campaign_Installs
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Total_Installs,
-    Average_Campaign_Installs,
-    ROUND(Total_Installs - Average_Campaign_Installs, 2)
-        AS Installs_Deviation
-FROM Campaign_Benchmark
-ORDER BY Installs_Deviation DESC, Campaign_ID ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Shows how many installs each campaign generated above
-or below the overall campaign average.
-: Which Midnight Arcade campaigns generated more 
-installs than the overall campaign average?
-
-Positive deviation = Above average.
-Negative deviation = Below average.
-Zero deviation = Exactly average.
-
-IMPORTANT:
-This measures installation volume, not cost efficiency.
-*/
-
--- 6.1 — CTE + Window Average / Overall Benchmark
--- 6.1.4 — Filter Above-Average Campaigns
--- Business question: Which campaigns exceed average installs?
--- Task: Return only campaigns above the overall benchmark.
--- (Keep campaigns with more installs than the average.)
-
-WITH Campaign_Installs AS (
-    SELECT
-        C.Campaign_ID,
-        C.Campaign_Name,
-        SUM(F.Installs) AS Total_Installs
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Campaign_Staging AS C
-        ON F.Campaign_ID = C.Campaign_ID
-    GROUP BY C.Campaign_ID, C.Campaign_Name
-),
-
-Campaign_Benchmark AS (
-    SELECT
-        Campaign_ID,
-        Campaign_Name,
-        Total_Installs,
-        AVG(CAST(Total_Installs AS DECIMAL(18,2))) OVER()
-            AS Average_Campaign_Installs
-    FROM Campaign_Installs
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Total_Installs,
-    Average_Campaign_Installs,
-    ROUND(Total_Installs - Average_Campaign_Installs, 2)
-        AS Installs_Deviation
-FROM Campaign_Benchmark
-WHERE Total_Installs > Average_Campaign_Installs
-ORDER BY Installs_Deviation DESC, Campaign_ID ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Shows only campaigns generating more installs than
-the overall campaign average.
-
-The deviation shows how many additional installs
-each campaign delivered above the benchmark.
-
-IMPORTANT:
-Above-average installation volume does not
-automatically indicate better cost efficiency.
-*/
-
-
-
-
-
-
-/*
-===========================================================
-KERNEL 6.1 — CTE + Window Average / Overall Benchmark
-SUBLISTING 6.1.4 — Filter Above-Average Campaigns
-
-BUSINESS QUESTION:
-Which Midnight Arcade campaigns generated more installs
-than the overall campaign average?
-
-METHOD:
-BUSINESS QUESTION → SQL SNIFF TEST → CODE CONSTRUCTION
-
-GOLDEN RULE:
-FIRST calculate → THEN benchmark → FINALLY compare.
-===========================================================
-*/
-
-
--- ========================================================
--- STEP 1 — BREAK THE BUSINESS QUESTION INTO SQL TASKS
--- ========================================================
-
--- QUESTION PHRASE: "Which campaigns?"
--- SQL: SELECT Campaign_ID, Campaign_Name
--- WHY: We need to identify the campaigns.
-
--- QUESTION PHRASE: "Generated installs"
--- SQL: SUM(Installs)
--- WHY: Add together installation records for each campaign.
-
--- QUESTION PHRASE: "Per campaign"
--- SQL: GROUP BY Campaign_ID, Campaign_Name
--- WHY: Each campaign must have its own installation total.
-
--- QUESTION PHRASE: "Overall campaign average"
--- SQL: AVG(Total_Installs) OVER()
--- WHY: Average the campaign totals, not individual fact rows.
-
--- QUESTION PHRASE: "More than the average"
--- SQL: WHERE Total_Installs > Average_Campaign_Installs
--- WHY: Keep only campaigns exceeding the benchmark.
-
--- QUESTION PHRASE: "Which campaigns performed best?"
--- SQL: ORDER BY Installs_Deviation DESC
--- WHY: Display the largest positive differences first.
-
-
--- ========================================================
--- STEP 2 — BUILD THE FIRST CALCULATION
--- ========================================================
-
--- BUSINESS PHRASE:
--- "How many installs did each campaign generate?"
-
--- THINK:
--- Campaign names come from Dim_Campaign_Staging.
--- Installation records come from Fact_Marketing_Staging.
-
--- SNIFF:
--- JOIN + SUM + GROUP BY
-
--- BUILD:
-
--- SELECT C.Campaign_ID, C.Campaign_Name
--- Add SUM(F.Installs) AS Total_Installs
--- FROM Fact_Marketing_Staging AS F
--- INNER JOIN Dim_Campaign_Staging AS C
---     ON F.Campaign_ID = C.Campaign_ID
--- GROUP BY C.Campaign_ID, C.Campaign_Name
-
--- RESULT:
--- One row per campaign with its total installs.
-
--- EXAMPLE:
--- Google_FY26_Game_Search = 1660 installs.
-
-
--- ========================================================
--- STEP 3 — SNIFF THE FIRST CTE
--- ========================================================
-
--- BUSINESS PHRASE:
--- "Calculate campaign totals BEFORE calculating an average."
-
--- ASK:
--- Do I need to calculate something FIRST,
--- then use that result to calculate something ELSE?
-
--- ANSWER: YES → USE A CTE.
-
--- STRUCTURE:
-
--- WITH Campaign_Installs AS (
---     SELECT
---         C.Campaign_ID,
---         C.Campaign_Name,
---         SUM(F.Installs) AS Total_Installs
---     FROM Fact_Marketing_Staging AS F
---     INNER JOIN Dim_Campaign_Staging AS C
---         ON F.Campaign_ID = C.Campaign_ID
---     GROUP BY C.Campaign_ID, C.Campaign_Name
--- )
-
--- RESULT:
--- Campaign_Installs temporarily holds campaign totals.
-
--- REMEMBER:
--- FIRST calculate → THEN use.
-
-
--- ========================================================
--- STEP 4 — CALCULATE THE OVERALL CAMPAIGN AVERAGE
--- ========================================================
-
--- BUSINESS PHRASE:
--- "What is the average installation volume per campaign?"
-
--- SNIFF:
--- AVG() OVER()
-
--- SQL EXPRESSION:
--- AVG(CAST(Total_Installs AS DECIMAL(18,2))) OVER()
---     AS Average_Campaign_Installs
-
--- CONSTRUCTION:
-
--- 1. Start with Total_Installs.
--- 2. CAST it as DECIMAL(18,2) to preserve fractions.
--- 3. Wrap the converted value inside AVG().
--- 4. Add OVER() to retain individual campaign rows.
--- 5. Give the calculated column a descriptive alias.
-
--- ACTUAL DATA:
--- Total installs across 15 campaigns = 7887.
--- Average campaign installs = 7887 / 15 = 525.80.
-
--- IMPORTANT:
--- This is NOT the average installs per marketing record.
--- It is the average of 15 campaign installation totals.
-
-
--- ========================================================
--- STEP 5 — SNIFF THE SECOND CTE
--- ========================================================
-
--- BUSINESS PHRASE:
--- "Find campaigns generating MORE installs than average."
-
--- WE NEED:
--- Total_Installs > Average_Campaign_Installs
-
--- PROBLEM:
--- SQL Server cannot filter a window calculation using
--- WHERE at the same SELECT level where it is calculated.
-
--- SOLUTION:
--- Store the calculated average inside another CTE.
-
--- STRUCTURE:
-
--- Campaign_Benchmark AS (
---     SELECT
---         Campaign_ID,
---         Campaign_Name,
---         Total_Installs,
---         AVG(CAST(Total_Installs AS DECIMAL(18,2))) OVER()
---             AS Average_Campaign_Installs
---     FROM Campaign_Installs
--- )
-
--- RESULT:
--- Each campaign now has its total installs and benchmark.
-
--- REMEMBER:
--- FIRST CTE = Campaign totals.
--- SECOND CTE = Campaign average.
-
-
--- ========================================================
--- STEP 6 — CONSTRUCT THE FINAL SELECT
--- ========================================================
-
--- BUSINESS PHRASE:
--- "Which campaigns generated MORE than the average?"
-
--- SNIFF:
--- SELECT + WHERE
-
--- SQL:
--- SELECT
---     Campaign_ID,
---     Campaign_Name,
---     Total_Installs,
---     Average_Campaign_Installs
--- FROM Campaign_Benchmark
--- WHERE Total_Installs > Average_Campaign_Installs
-
--- RESULT:
--- Only above-average campaigns remain.
-
--- EXPECTED:
--- 6 campaigns based on the verified 6.1.2 results.
-
-
--- ========================================================
--- STEP 7 — ADD BUSINESS INTERPRETATION
--- ========================================================
-
--- BUSINESS PHRASE:
--- "By how many installs did each campaign exceed average?"
-
--- SNIFF:
--- Subtraction + ROUND()
-
--- SQL:
--- ROUND(Total_Installs - Average_Campaign_Installs, 2)
---     AS Installs_Deviation
-
--- EXAMPLE:
--- Google Game Search = 1660 installs.
--- Campaign average = 525.80 installs.
--- Deviation = 1660 - 525.80 = +1134.20 installs.
-
--- POSITIVE = Above average.
--- NEGATIVE = Below average.
--- ZERO = Exactly average.
-
-
--- ========================================================
--- STEP 8 — SORT THE FINAL BUSINESS REPORT
--- ========================================================
-
--- BUSINESS PHRASE:
--- "Show the strongest campaigns first."
-
--- SNIFF:
--- ORDER BY DESC
-
--- SQL:
--- ORDER BY Installs_Deviation DESC, Campaign_ID ASC;
-
--- WHY:
--- Largest positive deviations appear first.
--- Campaign_ID provides consistent ordering for ties.
-
-
--- ========================================================
--- FINAL MENTAL FLOW — MEMORISE THIS
--- ========================================================
-
--- BUSINESS QUESTION
---     |
---     V
--- Which campaigns?
---     JOIN campaign names with marketing data
---     |
---     V
--- How many installs?
---     SUM(Installs) + GROUP BY Campaign
---     |
---     V
--- Need these totals for another calculation?
---     YES → CTE 1: Campaign_Installs
---     |
---     V
--- What is the overall campaign average?
---     AVG(Total_Installs) OVER()
---     |
---     V
--- Need to filter using this average?
---     YES → CTE 2: Campaign_Benchmark
---     |
---     V
--- Which campaigns exceed the average?
---     WHERE Total_Installs > Average_Campaign_Installs
---     |
---     V
--- By how much?
---     ROUND(Total_Installs - Average_Campaign_Installs, 2)
---     |
---     V
--- Show strongest first?
---     ORDER BY Installs_Deviation DESC
---     |
---     V
--- FINAL BUSINESS REPORT
-
-
-/*
-===========================================================
-THE FIVE QUESTIONS TO ASK BEFORE WRITING SQL
-
-1. WHAT?
-   What does the business want to see?
-   → SELECT
-
-2. WHERE FROM?
-   Which tables contain the required information?
-   → FROM / JOIN
-
-3. HOW?
-   What calculations or grouping are required?
-   → SUM / AVG / GROUP BY / OVER
-
-4. FIRST OR SECOND?
-   Must one result be calculated before another?
-   → CTE
-
-5. WHICH RESULTS?
-   What must be filtered, compared and sorted?
-   → WHERE / ROUND / ORDER BY
-
-
-MASTER RULE:
-
-READ THE QUESTION.
-TRANSLATE EACH PHRASE INTO SQL.
-BUILD EACH CALCULATION IN LOGICAL ORDER.
-VERIFY THE RESULT.
-
-FIRST → THEN → FINALLY.
-
-HASBUNALLAHU WA NI'MAL WAKEEL.
-WE MARCH!
-===========================================================
-*/
-
-
-
-
--- 6.2 — PARTITION BY / Channel Benchmark
--- 6.2.1 — Aggregate Installs by Campaign and Marketing Channel
--- Business question (full): How many total installs did each
--- campaign generate, and which marketing channel does it belong to?
--- Business question (short): Installs per campaign within each channel?
--- Task: Aggregate campaign installs with their marketing channels.
--- (Add each campaign's installs and show its channel.)
-
-WITH Channel_Campaign_Installs AS (
-    SELECT
-        C.Campaign_ID,
-        C.Campaign_Name,
-        C.Marketing_Channel,
-        SUM(F.Installs) AS Total_Installs
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Campaign_Staging AS C
-        ON F.Campaign_ID = C.Campaign_ID
-    GROUP BY
-        C.Campaign_ID,
-        C.Campaign_Name,
-        C.Marketing_Channel
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
     Marketing_Channel,
-    Total_Installs
-FROM Channel_Campaign_Installs
-ORDER BY Marketing_Channel ASC,
-         Total_Installs DESC,
-         Campaign_ID ASC;
+    ROUND(SUM(Ad_Spend) / NULLIF(SUM(Installs), 0), 2) AS Cost_Per_Install,
+    ROUND(1000 / (SUM(Ad_Spend) / NULLIF(SUM(Installs), 0)), 0) AS Installs_For_1000_Dollars
+FROM Marketing_Clean
+GROUP BY Marketing_Channel
+ORDER BY Cost_Per_Install;
 
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each campaign's installation volume is displayed alongside
-its marketing channel.
-
-This allows the business to identify campaign performance
-within different channels.
-
-IMPORTANT:
-The next sublisting will calculate the average campaign
-installs separately within each marketing channel.
-*/
+-- FINDING: A$1,000 buys about 426 installs in Paid Search and 69 in Paid Video. That's 357 more.
 
 
+-- ------------------------------------------------------------
+-- 5.6 WHO WINS DEPENDS ON THE MEASURE
+-- ------------------------------------------------------------
 
--- 6.2 — PARTITION BY / Channel Benchmark
--- 6.2.2 — Average Campaign Installs Within Each Channel
--- Business question (full): Calculate total installs for each
--- campaign and average campaign installs separately per channel.
--- Business question (short): What is each channel's campaign average?
--- Task: Calculate channel-specific campaign benchmarks.
--- (Find each campaign's installs and its channel's average.)
-
-WITH Channel_Campaign_Installs AS (
-    SELECT
-        C.Campaign_ID,
-        C.Campaign_Name,
-        C.Marketing_Channel,
-        SUM(F.Installs) AS Total_Installs
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Campaign_Staging AS C
-        ON F.Campaign_ID = C.Campaign_ID
-    GROUP BY
-        C.Campaign_ID,
-        C.Campaign_Name,
-        C.Marketing_Channel
-),
-
-Channel_Benchmark AS (
-    SELECT
-        Campaign_ID,
-        Campaign_Name,
-        Marketing_Channel,
-        Total_Installs,
-        AVG(CAST(Total_Installs AS DECIMAL(18,2)))
-            OVER(PARTITION BY Marketing_Channel)
-            AS Average_Channel_Installs
-    FROM Channel_Campaign_Installs
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Marketing_Channel,
-    Total_Installs,
-    Average_Channel_Installs
-FROM Channel_Benchmark
-ORDER BY Marketing_Channel ASC,
-         Total_Installs DESC,
-         Campaign_ID ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each campaign is compared with the average installation
-volume of campaigns belonging to its own marketing channel.
-
-Unlike the overall campaign average, this benchmark is
-calculated independently for each marketing channel.
-
-IMPORTANT:
-The benchmark represents average installs per campaign,
-not average installs per individual marketing record.
-*/
-
-
-
-
--- 6.2 — PARTITION BY / Channel Benchmark
--- 6.2.3 — Compare Campaign Performance Against Channel Average
--- Business question (full): For every campaign, display its
--- total installs, marketing channel and channel average, then
--- calculate how far above or below that average it performed.
--- Business question (short): How far is each campaign from
--- its own marketing channel's average installation total?
--- Task: Calculate each campaign's deviation from its channel average.
--- (Subtract the channel average from each campaign's installs.)
-
-WITH Channel_Campaign_Installs AS (
-    SELECT
-        C.Campaign_ID,
-        C.Campaign_Name,
-        C.Marketing_Channel,
-        SUM(F.Installs) AS Total_Installs
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Campaign_Staging AS C
-        ON F.Campaign_ID = C.Campaign_ID
-    GROUP BY
-        C.Campaign_ID,
-        C.Campaign_Name,
-        C.Marketing_Channel
-),
-
-Channel_Benchmark AS (
-    SELECT
-        Campaign_ID,
-        Campaign_Name,
-        Marketing_Channel,
-        Total_Installs,
-        AVG(CAST(Total_Installs AS DECIMAL(18,2)))
-            OVER(PARTITION BY Marketing_Channel)
-            AS Average_Channel_Installs
-    FROM Channel_Campaign_Installs
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Marketing_Channel,
-    Total_Installs,
-    Average_Channel_Installs,
-    ROUND(Total_Installs - Average_Channel_Installs, 2)
-        AS Installs_Deviation
-FROM Channel_Benchmark
-ORDER BY Marketing_Channel ASC,
-         Installs_Deviation DESC,
-         Campaign_ID ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Shows each campaign's installation performance relative
-to the average campaign within its own marketing channel.
-
-Positive deviation = Above channel average.
-Negative deviation = Below channel average.
-Zero deviation = Equal to channel average.
-
-IMPORTANT:
-This is an installation-volume comparison, not a
-measurement of cost efficiency or profitability.
-*/
-
-
--- 6.2 — PARTITION BY / Channel Benchmark
--- 6.2.4 — Identify Campaigns Outperforming Their Peers
--- Business question (full): For each campaign, calculate
--- total installs and its channel's average campaign installs.
--- Return only campaigns above their channel average, showing
--- the campaign, channel, totals, benchmark and positive gap.
--- Business question (short): Which campaigns exceed their
--- own channel's average installs, and by how much?
--- Task: Filter above-average campaigns within each channel.
--- (Keep campaigns that beat their own channel's average.)
-
-WITH Channel_Campaign_Installs AS (
-    SELECT
-        C.Campaign_ID,
-        C.Campaign_Name,
-        C.Marketing_Channel,
-        SUM(F.Installs) AS Total_Installs
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Campaign_Staging AS C
-        ON F.Campaign_ID = C.Campaign_ID
-    GROUP BY
-        C.Campaign_ID,
-        C.Campaign_Name,
-        C.Marketing_Channel
-),
-
-Channel_Benchmark AS (
-    SELECT
-        Campaign_ID,
-        Campaign_Name,
-        Marketing_Channel,
-        Total_Installs,
-        AVG(CAST(Total_Installs AS DECIMAL(18,2)))
-            OVER(PARTITION BY Marketing_Channel)
-            AS Average_Channel_Installs
-    FROM Channel_Campaign_Installs
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Marketing_Channel,
-    Total_Installs,
-    Average_Channel_Installs,
-    ROUND(Total_Installs - Average_Channel_Installs, 2)
-        AS Installs_Deviation
-FROM Channel_Benchmark
-WHERE Total_Installs > Average_Channel_Installs
-ORDER BY Marketing_Channel ASC,
-         Installs_Deviation DESC,
-         Campaign_ID ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Shows only the campaigns generating more installations
-than the average campaign in their own marketing channel.
-
-The positive deviation identifies how many additional
-installs each qualifying campaign generated.
-
-IMPORTANT:
-This compares campaign installation volume, not
-advertising efficiency, revenue or profitability.
-*/
-
-
--- 6.3 — Sequential CTEs / Multi-Step Analysis
--- 6.3.1 — CTE 1: Calculate Campaign Totals
--- Business question (full): For each marketing campaign,
--- calculate total impressions, clicks, installs, registrations
--- and advertising spend, displaying one row per campaign.
--- Business question (short): What are the five campaign totals?
--- Task: Prepare campaign totals for subsequent calculations.
--- (Add up each campaign's marketing activity and spending.)
-
+-- 5.6.1 Rank campaigns by installs and by cost
+-- The two ranks sit side by side, so you can see who is big, who is cheap, and who is both.
 WITH Campaign_Totals AS (
     SELECT
-        C.Campaign_ID,
-        C.Campaign_Name,
-        SUM(F.Impressions) AS Total_Impressions,
-        SUM(F.Clicks) AS Total_Clicks,
-        SUM(F.Installs) AS Total_Installs,
-        SUM(F.Attributed_Registrations) AS Total_Registrations,
-        SUM(F.Ad_Spend) AS Total_Ad_Spend
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Campaign_Staging AS C
-        ON F.Campaign_ID = C.Campaign_ID
-    GROUP BY
-        C.Campaign_ID,
-        C.Campaign_Name
+        Campaign_ID,
+        Campaign_Name,
+        SUM(Installs) AS Total_Installs,
+        SUM(Ad_Spend) / NULLIF(SUM(Installs), 0) AS Cost_Per_Install
+    FROM Marketing_Clean
+    GROUP BY Campaign_ID, Campaign_Name
 )
-
 SELECT
     Campaign_ID,
     Campaign_Name,
-    Total_Impressions,
-    Total_Clicks,
     Total_Installs,
-    Total_Registrations,
-    Total_Ad_Spend
+    RANK() OVER (ORDER BY Total_Installs DESC) AS Install_Rank,
+    ROUND(Cost_Per_Install, 2) AS Cost_Per_Install,
+    RANK() OVER (ORDER BY Cost_Per_Install ASC) AS Cost_Rank
 FROM Campaign_Totals
-ORDER BY Total_Installs DESC, Campaign_ID ASC;
+WHERE Cost_Per_Install IS NOT NULL
+ORDER BY Install_Rank;
 
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
+-- FINDING: Meta App Install is 2nd for installs but only 9th for cost. Google Visitor Retarget is 3rd and 1st, the best mix.
+--          The waitlist campaign is left out because it has no cost per install.
 
-Each row summarises the marketing activity and advertising
-expenditure associated with one campaign.
 
-The campaign totals provide the foundation for calculating
-conversion rates and classifying campaign performance.
+-- ------------------------------------------------------------
+-- 5.7 WHERE DO WE LOSE PEOPLE?
+-- ------------------------------------------------------------
 
-IMPORTANT:
-This query calculates absolute totals, not conversion rates.
-The next sublisting builds upon these aggregated results.
-*/
-
--- 6.3 — Sequential CTEs / Multi-Step Analysis
--- 6.3.2 — CTE 2: Calculate Conversion Rates
--- Business question (full): For each marketing campaign,
--- calculate click-through, click-to-install and
--- install-to-registration rates using aggregated totals.
--- Business question (short): What are each campaign's
--- three marketing conversion rates?
--- Task: Calculate campaign-level percentage metrics.
--- (Divide each activity total by the previous funnel total.)
-
-WITH Campaign_Totals AS (
-    SELECT
-        C.Campaign_ID,
-        C.Campaign_Name,
-        SUM(F.Impressions) AS Total_Impressions,
-        SUM(F.Clicks) AS Total_Clicks,
-        SUM(F.Installs) AS Total_Installs,
-        SUM(F.Attributed_Registrations) AS Total_Registrations,
-        SUM(F.Ad_Spend) AS Total_Ad_Spend
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Campaign_Staging AS C
-        ON F.Campaign_ID = C.Campaign_ID
-    GROUP BY
-        C.Campaign_ID,
-        C.Campaign_Name
-),
-
-Campaign_Conversion_Rates AS (
-    SELECT
-        Campaign_ID,
-        Campaign_Name,
-        Total_Impressions,
-        Total_Clicks,
-        Total_Installs,
-        Total_Registrations,
-        Total_Ad_Spend,
-
-        ROUND(100.0 * Total_Clicks /
-            NULLIF(Total_Impressions, 0), 2) AS CTR_Percent,
-
-        ROUND(100.0 * Total_Installs /
-            NULLIF(Total_Clicks, 0), 2) AS Install_Rate_Percent,
-
-        ROUND(100.0 * Total_Registrations /
-            NULLIF(Total_Installs, 0), 2) AS Registration_Rate_Percent
-
-    FROM Campaign_Totals
-)
-
+-- 5.7.1 Rates for every campaign
+-- Look for a campaign that gets clicks but not installs.
 SELECT
     Campaign_ID,
     Campaign_Name,
-    Total_Impressions,
-    Total_Clicks,
-    Total_Installs,
-    Total_Registrations,
-    Total_Ad_Spend,
-    CTR_Percent,
-    Install_Rate_Percent,
-    Registration_Rate_Percent
-FROM Campaign_Conversion_Rates
-ORDER BY Total_Installs DESC, Campaign_ID ASC;
+    ROUND(100.0 * SUM(Clicks) / NULLIF(SUM(Impressions), 0), 2) AS CTR_Percent,
+    ROUND(100.0 * SUM(Installs) / NULLIF(SUM(Clicks), 0), 2) AS Install_Rate_Percent,
+    ROUND(100.0 * SUM(Registrations) / NULLIF(SUM(Installs), 0), 2) AS Registration_Rate_Percent
+FROM Marketing_Clean
+GROUP BY Campaign_ID, Campaign_Name
+ORDER BY Install_Rate_Percent DESC;
 
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
+-- FINDING: Google Visitor Retarget turns 30% of clicks into installs. YouTube Explainer turns 7%.
+--          People who have already visited install far more often.
 
-Shows how effectively each campaign converts impressions
-into clicks, clicks into installs, and installs into
-attributed registrations.
-
-These percentages help identify where campaigns
-perform strongly or lose momentum in the marketing funnel.
-
-IMPORTANT:
-NULLIF protects calculations against division by zero.
-A campaign with zero installs has an undefined
-install-to-registration rate, represented by NULL.
-*/
-
-
-
-
--- 6.3 — Sequential CTEs / Multi-Step Analysis
--- 6.3.3 — CTE 3: Apply Performance Classifications
--- Business question (full): Calculate campaign totals and
--- conversion rates, then classify each campaign's click-to-
--- install performance into high, moderate, low or no installs.
--- Business question (short): Which campaigns have high,
--- moderate or low install-conversion performance?
--- Task: Classify campaign performance using CASE.
--- (Give campaigns a label based on their install rate.)
-
-WITH Campaign_Totals AS (
-    SELECT
-        C.Campaign_ID,
-        C.Campaign_Name,
-        SUM(F.Impressions) AS Total_Impressions,
-        SUM(F.Clicks) AS Total_Clicks,
-        SUM(F.Installs) AS Total_Installs,
-        SUM(F.Attributed_Registrations) AS Total_Registrations,
-        SUM(F.Ad_Spend) AS Total_Ad_Spend
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Campaign_Staging AS C
-        ON F.Campaign_ID = C.Campaign_ID
-    GROUP BY C.Campaign_ID, C.Campaign_Name
-),
-
-Campaign_Conversion_Rates AS (
-    SELECT
-        *,
-        ROUND(100.0 * Total_Clicks /
-            NULLIF(Total_Impressions, 0), 2) AS CTR_Percent,
-
-        ROUND(100.0 * Total_Installs /
-            NULLIF(Total_Clicks, 0), 2) AS Install_Rate_Percent,
-
-        ROUND(100.0 * Total_Registrations /
-            NULLIF(Total_Installs, 0), 2) AS Registration_Rate_Percent
-    FROM Campaign_Totals
-),
-
-Campaign_Classifications AS (
-    SELECT
-        *,
-        CASE
-            WHEN Total_Installs = 0 THEN 'No Installs'
-            WHEN Install_Rate_Percent >= 20 THEN 'High'
-            WHEN Install_Rate_Percent >= 10 THEN 'Moderate'
-            ELSE 'Low'
-        END AS Performance_Category
-    FROM Campaign_Conversion_Rates
-)
-
+-- 5.7.2 Rates and costs for each phone
+-- Android against iOS.
 SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Total_Impressions,
-    Total_Clicks,
-    Total_Installs,
-    Total_Registrations,
-    Total_Ad_Spend,
-    CTR_Percent,
-    Install_Rate_Percent,
-    Registration_Rate_Percent,
-    Performance_Category
-FROM Campaign_Classifications
-ORDER BY Total_Installs DESC, Campaign_ID ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Shows each campaign's marketing performance and assigns
-a category based on its click-to-install conversion rate.
-
-High = 20% or above.
-Moderate = 10% to below 20%.
-Low = Below 10%, with installs.
-No Installs = Zero installations.
-
-IMPORTANT:
-These thresholds are illustrative analytical rules,
-not statistically validated industry benchmarks.
-An awareness or waitlist campaign may have different goals.
-*/
-
-
-
--- 6.3 — Sequential CTEs / Multi-Step Analysis
--- 6.3.4 — Final SELECT: Filter and Return Desired Records
--- Business question (full): Calculate campaign totals,
--- conversion rates and performance classifications.
--- Return only High campaigns with install rates >= 20%,
--- displaying their metrics from highest to lowest rate.
--- Business question (short): Which campaigns achieved
--- High install conversion, and which performed best?
--- Task: Filter High-performing campaigns in the outer query.
--- (Show only campaigns where at least 20% of clicks became installs.)
-
-WITH Campaign_Totals AS (
-    SELECT
-        C.Campaign_ID,
-        C.Campaign_Name,
-        SUM(F.Impressions) AS Total_Impressions,
-        SUM(F.Clicks) AS Total_Clicks,
-        SUM(F.Installs) AS Total_Installs,
-        SUM(F.Attributed_Registrations) AS Total_Registrations,
-        SUM(F.Ad_Spend) AS Total_Ad_Spend
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Campaign_Staging AS C
-        ON F.Campaign_ID = C.Campaign_ID
-    GROUP BY C.Campaign_ID, C.Campaign_Name
-),
-
-Campaign_Conversion_Rates AS (
-    SELECT
-        *,
-        ROUND(100.0 * Total_Clicks /
-            NULLIF(Total_Impressions, 0), 2) AS CTR_Percent,
-
-        ROUND(100.0 * Total_Installs /
-            NULLIF(Total_Clicks, 0), 2) AS Install_Rate_Percent,
-
-        ROUND(100.0 * Total_Registrations /
-            NULLIF(Total_Installs, 0), 2) AS Registration_Rate_Percent
-    FROM Campaign_Totals
-),
-
-Campaign_Classifications AS (
-    SELECT
-        *,
-        CASE
-            WHEN Total_Installs = 0 THEN 'No Installs'
-            WHEN Install_Rate_Percent >= 20 THEN 'High'
-            WHEN Install_Rate_Percent >= 10 THEN 'Moderate'
-            ELSE 'Low'
-        END AS Performance_Category
-    FROM Campaign_Conversion_Rates
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Total_Impressions,
-    Total_Clicks,
-    Total_Installs,
-    Total_Registrations,
-    Total_Ad_Spend,
-    CTR_Percent,
-    Install_Rate_Percent,
-    Registration_Rate_Percent,
-    Performance_Category
-FROM Campaign_Classifications
-WHERE Performance_Category = 'High'
-ORDER BY Install_Rate_Percent DESC, Campaign_ID ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Identifies campaigns with click-to-install conversion
-rates of at least 20%, sorted by conversion performance.
-
-These campaigns convert a relatively high proportion
-of their clicks into installations.
-
-IMPORTANT:
-The 20% threshold is an illustrative analytical rule.
-High conversion does not necessarily indicate
-the highest volume, profitability or cost efficiency.
-*/
-
-
-
--- 6.4 — Multiple CTEs / Monthly Efficiency
--- 6.4.1 — CTE 1: Aggregate Monthly Marketing Activity
--- Business question: What are the monthly marketing totals
--- across all campaigns, platforms and cities during 2026?
--- Task: Aggregate five performance measures by month.
--- (Add up marketing activity separately for each month.)
-
-WITH Monthly_Marketing_Totals AS (
-    SELECT
-        D.Year,
-        D.Month,
-        SUM(F.Impressions) AS Total_Impressions,
-        SUM(F.Clicks) AS Total_Clicks,
-        SUM(F.Installs) AS Total_Installs,
-        SUM(F.Attributed_Registrations) AS Total_Registrations,
-        SUM(F.Ad_Spend) AS Total_Ad_Spend
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Date_Staging AS D
-        ON F.Date_ID = D.Date_ID
-    WHERE D.Year = 2026
-    GROUP BY D.Year, D.Month
-)
-
-SELECT
-    Year,
-    Month,
-    Total_Impressions,
-    Total_Clicks,
-    Total_Installs,
-    Total_Registrations,
-    Total_Ad_Spend
-FROM Monthly_Marketing_Totals
-ORDER BY Year ASC, Month ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Shows marketing activity and advertising expenditure
-for each calendar month of 2026.
-
-The monthly totals provide the foundation for calculating
-conversion rates and acquisition costs.
-*/
-
-
-
--- 6.4 — Multiple CTEs / Monthly Efficiency
--- 6.4.1 — CTE 1: Aggregate Monthly Marketing Activity
-
-/*
-BUSINESS QUESTION:
-
-For each month of 2026, combine all Midnight Arcade
-marketing performance records across every campaign,
-platform and Australian city.
-
-Calculate total impressions, clicks, installs,
-attributed registrations and advertising spend
-separately for each month.
-
-Display one row per calendar month, ordered
-chronologically from January to December.
-*/
-
-WITH Monthly_Marketing_Totals AS (       -- Store monthly calculations for later use
-    SELECT                              -- "Calculate the following totals"
-        D.Year,                         -- "Of 2026"
-        D.Month,                        -- "For each month"
-        SUM(F.Impressions)              -- "Total impressions"
-            AS Total_Impressions,
-        SUM(F.Clicks) AS Total_Clicks,  -- "Total clicks"
-        SUM(F.Installs) AS Total_Installs, -- "Total installs"
-        SUM(F.Attributed_Registrations) -- "Total attributed registrations"
-            AS Total_Registrations,
-        SUM(F.Ad_Spend)                 -- "Total advertising spend"
-            AS Total_Ad_Spend
-    FROM Fact_Marketing_Staging AS F    -- "All marketing performance records"
-    INNER JOIN Dim_Date_Staging AS D   -- "Combine with calendar information"
-        ON F.Date_ID = D.Date_ID        -- "Match each record to its date"
-    WHERE D.Year = 2026                -- "For 2026"
-    GROUP BY D.Year, D.Month            -- "Separately for each month"
-)
-
-SELECT                                  -- "Display one row per calendar month"
-    Year,                               -- "Year"
-    Month,                              -- "Month"
-    Total_Impressions,                  -- "Total impressions"
-    Total_Clicks,                       -- "Total clicks"
-    Total_Installs,                     -- "Total installs"
-    Total_Registrations,                -- "Total attributed registrations"
-    Total_Ad_Spend                      -- "Total advertising spend"
-FROM Monthly_Marketing_Totals           -- "Use our calculated monthly totals"
-ORDER BY Year ASC, Month ASC;           -- "January to December, chronologically"
-
-
- -- 6.4 — Multiple CTEs / Monthly Efficiency
--- 6.4.2 — CTE 2: Calculate Monthly Acquisition Rates and Costs
--- Business question (full): For each month of 2026,
--- calculate marketing totals, three funnel conversion rates,
--- cost per install and cost per registration, then display
--- all results in chronological order.
--- Business question (short): What are the monthly
--- conversion rates and acquisition costs?
--- Task: Calculate monthly marketing efficiency metrics.
--- (Use monthly totals to calculate percentages and costs.)
-
-;WITH Monthly_Marketing_Totals AS (
-    SELECT
-        D.Year,
-        D.Month,
-        SUM(F.Impressions) AS Total_Impressions,
-        SUM(F.Clicks) AS Total_Clicks,
-        SUM(F.Installs) AS Total_Installs,
-        SUM(F.Attributed_Registrations) AS Total_Registrations,
-        SUM(F.Ad_Spend) AS Total_Ad_Spend
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Date_Staging AS D
-        ON F.Date_ID = D.Date_ID
-    WHERE D.Year = 2026
-    GROUP BY
-        D.Year,
-        D.Month
-),
-
-Monthly_Efficiency AS (
-    SELECT
-        Year,
-        Month,
-        Total_Impressions,
-        Total_Clicks,
-        Total_Installs,
-        Total_Registrations,
-        Total_Ad_Spend,
-
-        ROUND(100.0 * Total_Clicks /
-            NULLIF(Total_Impressions, 0), 2) AS CTR_Percent,
-
-        ROUND(100.0 * Total_Installs /
-            NULLIF(Total_Clicks, 0), 2) AS Install_Rate_Percent,
-
-        ROUND(100.0 * Total_Registrations /
-            NULLIF(Total_Installs, 0), 2) AS Registration_Rate_Percent,
-
-        ROUND(Total_Ad_Spend /
-            NULLIF(Total_Installs, 0), 2) AS Cost_Per_Install,
-
-        ROUND(Total_Ad_Spend /
-            NULLIF(Total_Registrations, 0), 2) AS Cost_Per_Registration
-
-    FROM Monthly_Marketing_Totals
-)
-
-SELECT
-    Year,
-    Month,
-    Total_Impressions,
-    Total_Clicks,
-    Total_Installs,
-    Total_Registrations,
-    Total_Ad_Spend,
-    CTR_Percent,
-    Install_Rate_Percent,
-    Registration_Rate_Percent,
-    Cost_Per_Install,
-    Cost_Per_Registration
-FROM Monthly_Efficiency
-ORDER BY
-    Year ASC,
-    Month ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Shows monthly marketing activity alongside conversion
-rates and acquisition costs for Midnight Arcade.
-
-Each row represents one calendar month of 2026.
-
-The business can identify changes in conversion
-performance and advertising cost efficiency.
-
-IMPORTANT:
-NULLIF prevents division by zero.
-Conversion rates use monthly aggregated totals.
-Cost per install = Total Ad Spend / Total Installs.
-Cost per registration = Total Ad Spend / Total Registrations.
-*/
-
-
-
-
--- 6.4 — Multiple CTEs / Monthly Efficiency
--- 6.4.3 — Compare Monthly Efficiency Against Annual Benchmark
--- Business question (full): For each month of 2026,
--- calculate monthly conversion rates and acquisition costs,
--- then compare them against annual benchmarks calculated
--- using the combined totals across all 12 months.
--- Business question (short): How does monthly efficiency
--- compare with the overall annual performance?
--- Task: Calculate monthly and annual efficiency benchmarks.
--- (Compare each month's performance with the whole year.)
-
-;WITH Monthly_Marketing_Totals AS (
-    SELECT
-        D.Year,
-        D.Month,
-        SUM(F.Impressions) AS Total_Impressions,
-        SUM(F.Clicks) AS Total_Clicks,
-        SUM(F.Installs) AS Total_Installs,
-        SUM(F.Attributed_Registrations) AS Total_Registrations,
-        SUM(F.Ad_Spend) AS Total_Ad_Spend
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Date_Staging AS D
-        ON F.Date_ID = D.Date_ID
-    WHERE D.Year = 2026
-    GROUP BY D.Year, D.Month
-),
-
-Monthly_Efficiency AS (
-    SELECT
-        Year,
-        Month,
-        Total_Impressions,
-        Total_Clicks,
-        Total_Installs,
-        Total_Registrations,
-        Total_Ad_Spend,
-
-        ROUND(100.0 * Total_Installs /
-            NULLIF(Total_Clicks, 0), 2)
-            AS Monthly_Install_Rate,
-
-        ROUND(Total_Ad_Spend /
-            NULLIF(Total_Installs, 0), 2)
-            AS Monthly_Cost_Per_Install,
-
-        ROUND(Total_Ad_Spend /
-            NULLIF(Total_Registrations, 0), 2)
-            AS Monthly_Cost_Per_Registration
-
-    FROM Monthly_Marketing_Totals
-),
-
-Annual_Benchmark AS (
-    SELECT
-        Year,
-        Month,
-        Monthly_Install_Rate,
-        Monthly_Cost_Per_Install,
-        Monthly_Cost_Per_Registration,
-
-        ROUND(100.0 * SUM(Total_Installs) OVER() /
-            NULLIF(SUM(Total_Clicks) OVER(), 0), 2)
-            AS Annual_Install_Rate,
-
-        ROUND(SUM(Total_Ad_Spend) OVER() /
-            NULLIF(SUM(Total_Installs) OVER(), 0), 2)
-            AS Annual_Cost_Per_Install,
-
-        ROUND(SUM(Total_Ad_Spend) OVER() /
-            NULLIF(SUM(Total_Registrations) OVER(), 0), 2)
-            AS Annual_Cost_Per_Registration
-
-    FROM Monthly_Efficiency
-)
-
-SELECT
-    Year,
-    Month,
-    Monthly_Install_Rate,
-    Annual_Install_Rate,
-    Monthly_Cost_Per_Install,
-    Annual_Cost_Per_Install,
-    Monthly_Cost_Per_Registration,
-    Annual_Cost_Per_Registration
-FROM Annual_Benchmark
-ORDER BY Year ASC, Month ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row compares one month's installation conversion
-and acquisition costs against the annual benchmarks.
-
-Higher install conversion rates indicate more installs
-per click.
-
-Lower acquisition costs indicate less advertising spend
-per attributed installation or registration.
-
-IMPORTANT:
-Annual rates use combined annual totals, NOT averages
-of monthly percentages or monthly cost ratios.
-
-The annual benchmarks are repeated for all 12 months.
-This makes comparisons easier.
-
-The next sublisting will calculate numerical differences.
-*/
-
-
-
--- 6.4 — Multiple CTEs / Monthly Efficiency
--- 6.4.4 — Final SELECT: Return Monthly Performance Differences
--- Business question (full): For each month of 2026,
--- calculate monthly install rates and acquisition costs,
--- compare them against annual benchmarks, and calculate
--- the differences in percentage points and Australian dollars.
--- Business question (short): How far above or below
--- annual efficiency benchmarks did each month perform?
--- Task: Calculate monthly deviations from annual benchmarks.
--- (Subtract annual averages from monthly performance values.)
-
-;WITH Monthly_Marketing_Totals AS (
-    SELECT
-        D.Year,
-        D.Month,
-        SUM(F.Clicks) AS Total_Clicks,
-        SUM(F.Installs) AS Total_Installs,
-        SUM(F.Attributed_Registrations) AS Total_Registrations,
-        SUM(F.Ad_Spend) AS Total_Ad_Spend
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Date_Staging AS D
-        ON F.Date_ID = D.Date_ID
-    WHERE D.Year = 2026
-    GROUP BY D.Year, D.Month
-),
-
-Monthly_Efficiency AS (
-    SELECT
-        Year,
-        Month,
-        Total_Clicks,
-        Total_Installs,
-        Total_Registrations,
-        Total_Ad_Spend,
-
-        ROUND(100.0 * Total_Installs /
-            NULLIF(Total_Clicks, 0), 2)
-            AS Monthly_Install_Rate,
-
-        ROUND(Total_Ad_Spend /
-            NULLIF(Total_Installs, 0), 2)
-            AS Monthly_Cost_Per_Install,
-
-        ROUND(Total_Ad_Spend /
-            NULLIF(Total_Registrations, 0), 2)
-            AS Monthly_Cost_Per_Registration
-    FROM Monthly_Marketing_Totals
-),
-
-Annual_Benchmark AS (
-    SELECT
-        Year,
-        Month,
-        Monthly_Install_Rate,
-        Monthly_Cost_Per_Install,
-        Monthly_Cost_Per_Registration,
-
-        ROUND(100.0 * SUM(Total_Installs) OVER() /
-            NULLIF(SUM(Total_Clicks) OVER(), 0), 2)
-            AS Annual_Install_Rate,
-
-        ROUND(SUM(Total_Ad_Spend) OVER() /
-            NULLIF(SUM(Total_Installs) OVER(), 0), 2)
-            AS Annual_Cost_Per_Install,
-
-        ROUND(SUM(Total_Ad_Spend) OVER() /
-            NULLIF(SUM(Total_Registrations) OVER(), 0), 2)
-            AS Annual_Cost_Per_Registration
-    FROM Monthly_Efficiency
-)
-
-SELECT
-    Year,
-    Month,
-
-    Monthly_Install_Rate,
-    Annual_Install_Rate,
-    ROUND(Monthly_Install_Rate - Annual_Install_Rate, 2)
-        AS Install_Rate_Gap_PP,
-
-    Monthly_Cost_Per_Install,
-    Annual_Cost_Per_Install,
-    ROUND(Monthly_Cost_Per_Install - Annual_Cost_Per_Install, 2)
-        AS Cost_Per_Install_Gap,
-
-    Monthly_Cost_Per_Registration,
-    Annual_Cost_Per_Registration,
-    ROUND(Monthly_Cost_Per_Registration -
-        Annual_Cost_Per_Registration, 2)
-        AS Cost_Per_Registration_Gap
-
-FROM Annual_Benchmark
-ORDER BY Year ASC, Month ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each month is compared against the annual efficiency
-benchmarks for installation conversion and acquisition costs.
-
-Positive install-rate gap = Higher conversion than annual.
-Negative install-rate gap = Lower conversion than annual.
-
-Positive acquisition-cost gap = More expensive than annual.
-Negative acquisition-cost gap = Less expensive than annual.
-
-IMPORTANT:
-Installation conversion gaps are percentage-point differences.
-Acquisition-cost gaps are differences in Australian dollars.
-
-Differences use metrics already rounded to two decimals.
-*/
-
-
-
-
-
--- 6.5 — Window Aggregation / Platform Contribution
--- 6.5.1 — Aggregate Campaign Installs by Platform
--- Business question (full): For each marketing campaign,
--- calculate its total installations separately on Android
--- and iOS, showing one row per campaign-platform combination.
--- Business question (short): How many installs did each
--- campaign generate on each mobile platform?
--- Task: Aggregate campaign installs separately by platform.
--- (Add up each campaign's Android and iOS installs separately.)
-
-;WITH Campaign_Platform_Installs AS (
-    SELECT
-        C.Campaign_ID,
-        C.Campaign_Name,
-        P.Platform_Name,
-        SUM(F.Installs) AS Total_Installs
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Campaign_Staging AS C
-        ON F.Campaign_ID = C.Campaign_ID
-    INNER JOIN Dim_Platform_Staging AS P
-        ON F.Platform_ID = P.Platform_ID
-    GROUP BY
-        C.Campaign_ID,
-        C.Campaign_Name,
-        P.Platform_Name
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
     Platform_Name,
-    Total_Installs
-FROM Campaign_Platform_Installs
-ORDER BY
-    Platform_Name ASC,
-    Total_Installs DESC,
-    Campaign_ID ASC;
+    SUM(Installs) AS Total_Installs,
+    SUM(Registrations) AS Total_Registrations,
+    ROUND(100.0 * SUM(Clicks) / NULLIF(SUM(Impressions), 0), 2) AS CTR_Percent,
+    ROUND(100.0 * SUM(Installs) / NULLIF(SUM(Clicks), 0), 2) AS Install_Rate_Percent,
+    ROUND(100.0 * SUM(Registrations) / NULLIF(SUM(Installs), 0), 2) AS Registration_Rate_Percent,
+    ROUND(SUM(Ad_Spend) / NULLIF(SUM(Installs), 0), 2) AS Cost_Per_Install
+FROM Marketing_Clean
+GROUP BY Platform_Name;
 
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
+-- FINDING: Android brings more installs (4,736 against 3,151) and each one is cheaper (A$4.03 against A$4.56).
 
-Each row shows the installation volume generated
-by one campaign on one mobile platform.
-
-The business can compare how individual campaigns
-perform on Android versus iOS.
-
-IMPORTANT:
-This query calculates campaign-platform totals only.
-
-The next sublisting will calculate total installs
-for each platform using SUM() OVER(PARTITION BY ...).
-*/
-
-
-
--- 6.5 — Window Aggregation / Platform Contribution
--- 6.5.2 — Calculate Platform-Wide Installs
--- Business question (full): Calculate each campaign's
--- installs separately on Android and iOS, then calculate
--- the total installs across all campaigns within each
--- platform while preserving individual campaign rows.
--- Business question (short): What are each campaign's
--- installs and its platform's total installs?
--- Task: Calculate platform totals using a window function.
--- (Show each campaign's installs beside its platform total.)
-
-;WITH Campaign_Platform_Installs AS (
-    SELECT
-        C.Campaign_ID,
-        C.Campaign_Name,
-        P.Platform_Name,
-        SUM(F.Installs) AS Total_Installs
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Campaign_Staging AS C
-        ON F.Campaign_ID = C.Campaign_ID
-    INNER JOIN Dim_Platform_Staging AS P
-        ON F.Platform_ID = P.Platform_ID
-    GROUP BY
-        C.Campaign_ID,
-        C.Campaign_Name,
-        P.Platform_Name
-),
-
-Platform_Installs AS (
-    SELECT
-        Campaign_ID,
-        Campaign_Name,
-        Platform_Name,
-        Total_Installs,
-        SUM(Total_Installs)
-            OVER(PARTITION BY Platform_Name)
-            AS Total_Platform_Installs
-    FROM Campaign_Platform_Installs
-)
-
+-- 5.7.3 Rates for each city
+-- The full path from view to sign-up, city by city.
 SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Platform_Name,
-    Total_Installs,
-    Total_Platform_Installs
-FROM Platform_Installs
-ORDER BY
-    Platform_Name ASC,
-    Total_Installs DESC,
-    Campaign_ID ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Each row shows a campaign's installations alongside
-the combined installation total of its platform.
-
-Android and iOS totals are calculated independently,
-without removing the individual campaign rows.
-
-IMPORTANT:
-Platform totals repeat across campaigns belonging
-to the same platform.
-
-The next sublisting calculates each campaign's
-percentage contribution to its platform.
-*/
-
-
--- 6.5 — Window Aggregation / Platform Contribution
--- 6.5.3 — Calculate Each Campaign's Share of Platform Total
--- Business question (full): For each campaign on Android or
--- iOS, calculate its installs and combined platform installs.
--- Then calculate each campaign's percentage contribution
--- to its platform's total installations, ordered by platform
--- and highest percentage contribution.
--- Business question (short): What percentage of its
--- platform's total installs did each campaign contribute?
--- Task: Calculate each campaign's platform installation share.
--- (Find how much of the platform total belongs to each campaign.)
-
-;WITH Campaign_Platform_Installs AS (
-    SELECT
-        C.Campaign_ID,
-        C.Campaign_Name,
-        P.Platform_Name,
-        SUM(F.Installs) AS Total_Installs
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Campaign_Staging AS C
-        ON F.Campaign_ID = C.Campaign_ID
-    INNER JOIN Dim_Platform_Staging AS P
-        ON F.Platform_ID = P.Platform_ID
-    GROUP BY
-        C.Campaign_ID,
-        C.Campaign_Name,
-        P.Platform_Name
-),
-
-Platform_Installs AS (
-    SELECT
-        Campaign_ID,
-        Campaign_Name,
-        Platform_Name,
-        Total_Installs,
-        SUM(Total_Installs)
-            OVER(PARTITION BY Platform_Name)
-            AS Total_Platform_Installs
-    FROM Campaign_Platform_Installs
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Platform_Name,
-    Total_Installs,
-    Total_Platform_Installs,
-
-    ROUND(100.0 * Total_Installs /
-        NULLIF(Total_Platform_Installs, 0), 2)
-        AS Platform_Contribution_Percent
-
-FROM Platform_Installs
-ORDER BY
-    Platform_Name ASC,
-    Platform_Contribution_Percent DESC,
-    Campaign_ID ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Shows what percentage of Android's or iOS's total
-installations was contributed by each marketing campaign.
-
-A higher percentage means a campaign contributed
-a larger share of its platform's installations.
-
-IMPORTANT:
-This measures installation contribution, not cost
-efficiency or conversion quality.
-
-Each platform's contribution percentages should
-sum to approximately 100%, allowing for rounding.
-*/
-
-
-
-
--- 6.5 — Window Aggregation / Platform Contribution
--- 6.5.4 — Identify Dominant Campaigns Within Each Platform
--- Business question (full): Calculate campaign installs,
--- platform-wide installs and contribution percentages.
--- Return only campaigns contributing at least 10% of
--- their platform's installations, sorted by contribution.
--- Business question (short): Which campaigns contribute
--- at least 10% of Android or iOS installations?
--- Task: Identify dominant campaign-platform combinations.
--- (Keep campaigns responsible for 10% or more of installs.)
-
-;WITH Campaign_Platform_Installs AS (
-    SELECT
-        C.Campaign_ID,
-        C.Campaign_Name,
-        P.Platform_Name,
-        SUM(F.Installs) AS Total_Installs
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Campaign_Staging AS C
-        ON F.Campaign_ID = C.Campaign_ID
-    INNER JOIN Dim_Platform_Staging AS P
-        ON F.Platform_ID = P.Platform_ID
-    GROUP BY
-        C.Campaign_ID,
-        C.Campaign_Name,
-        P.Platform_Name
-),
-
-Platform_Installs AS (
-    SELECT
-        Campaign_ID,
-        Campaign_Name,
-        Platform_Name,
-        Total_Installs,
-        SUM(Total_Installs)
-            OVER(PARTITION BY Platform_Name)
-            AS Total_Platform_Installs
-    FROM Campaign_Platform_Installs
-),
-
-Platform_Contribution AS (
-    SELECT
-        Campaign_ID,
-        Campaign_Name,
-        Platform_Name,
-        Total_Installs,
-        Total_Platform_Installs,
-        ROUND(100.0 * Total_Installs /
-            NULLIF(Total_Platform_Installs, 0), 2)
-            AS Platform_Contribution_Percent
-    FROM Platform_Installs
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Platform_Name,
-    Total_Installs,
-    Total_Platform_Installs,
-    Platform_Contribution_Percent
-FROM Platform_Contribution
-WHERE Platform_Contribution_Percent >= 10
-ORDER BY
-    Platform_Name ASC,
-    Platform_Contribution_Percent DESC,
-    Campaign_ID ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Identifies campaigns responsible for at least 10%
-of the installations generated on their platform.
-
-These campaigns represent substantial contributors
-to Android or iOS installation volume.
-
-IMPORTANT:
-The 10% threshold is an illustrative business rule,
-not an established industry benchmark.
-
-A high contribution percentage does not necessarily
-indicate superior conversion or cost efficiency.
-*/
-
- -- 6.5 — Window Aggregation / Platform Contribution
--- 6.5.4 — Identify Dominant Campaigns Within Each Platform
--- Business question (full): For each Midnight Arcade marketing
--- campaign operating on Android or iOS, calculate its total
--- installs and the combined installs generated by all campaigns
--- on that platform. Next, calculate each campaign's percentage
--- contribution to its platform's installations. Identify and
--- display only campaigns contributing at least 10% of their
--- respective platform's total installs, showing the campaign
--- identifier, name, platform, installation total, platform-wide
--- total and contribution percentage. Sort by platform and
--- highest contribution percentage.
--- Business question (short): Which campaigns contribute
--- at least 10% of Android or iOS installations?
--- Task: Identify dominant campaign-platform combinations.
--- (Keep campaigns responsible for 10% or more of installs.)
-
-;WITH Campaign_Platform_Installs AS (
-    SELECT
-        C.Campaign_ID,
-        C.Campaign_Name,
-        P.Platform_Name,
-        SUM(F.Installs) AS Total_Installs
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Campaign_Staging AS C
-        ON F.Campaign_ID = C.Campaign_ID
-    INNER JOIN Dim_Platform_Staging AS P
-        ON F.Platform_ID = P.Platform_ID
-    GROUP BY
-        C.Campaign_ID,
-        C.Campaign_Name,
-        P.Platform_Name
-),
-
-Platform_Installs AS (
-    SELECT
-        Campaign_ID,
-        Campaign_Name,
-        Platform_Name,
-        Total_Installs,
-        SUM(Total_Installs)
-            OVER(PARTITION BY Platform_Name)
-            AS Total_Platform_Installs
-    FROM Campaign_Platform_Installs
-),
-
-Platform_Contribution AS (
-    SELECT
-        Campaign_ID,
-        Campaign_Name,
-        Platform_Name,
-        Total_Installs,
-        Total_Platform_Installs,
-        ROUND(100.0 * Total_Installs /
-            NULLIF(Total_Platform_Installs, 0), 2)
-            AS Platform_Contribution_Percent
-    FROM Platform_Installs
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Platform_Name,
-    Total_Installs,
-    Total_Platform_Installs,
-    Platform_Contribution_Percent
-FROM Platform_Contribution
-WHERE Platform_Contribution_Percent >= 10
-ORDER BY
-    Platform_Name ASC,
-    Platform_Contribution_Percent DESC,
-    Campaign_ID ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Identifies campaigns responsible for at least 10%
-of the installations generated on their platform.
-
-These campaigns represent substantial contributors
-to Android or iOS installation volume.
-
-IMPORTANT:
-The 10% threshold is an illustrative business rule,
-not an established industry benchmark.
-
-A high contribution percentage does not necessarily
-indicate superior conversion or cost efficiency.
-*/
-
-
--- 6.5 — Window Aggregation / Platform Contribution
--- 6.5.4 — Identify Dominant Campaigns Within Each Platform
-
-/*
-Business question (full): For each Midnight Arcade marketing
-campaign operating on Android or iOS, calculate its total
-installs and the combined installs generated by all campaigns
-on that platform. Next, calculate each campaign's percentage
-contribution to its platform's installations. Identify and
-display only campaigns contributing at least 10% of their
-respective platform's total installs, showing the campaign
-identifier, name, platform, installation total, platform-wide
-total and contribution percentage. Sort by platform and
-highest contribution percentage.
-*/
-
-;WITH Campaign_Platform_Installs AS (         -- FIRST: Calculate campaign-platform installs
-    SELECT                                   -- "For each marketing campaign"
-        C.Campaign_ID,                       -- "Campaign identifier"
-        C.Campaign_Name,                     -- "Campaign name"
-        P.Platform_Name,                     -- "Operating on Android or iOS"
-        SUM(F.Installs) AS Total_Installs     -- "Calculate its total installs"
-    FROM Fact_Marketing_Staging AS F         -- Marketing performance records
-    INNER JOIN Dim_Campaign_Staging AS C     -- Retrieve campaign information
-        ON F.Campaign_ID = C.Campaign_ID     -- Match records to their campaigns
-    INNER JOIN Dim_Platform_Staging AS P     -- Retrieve Android/iOS information
-        ON F.Platform_ID = P.Platform_ID     -- Match records to their platforms
-    GROUP BY                                 -- "For each campaign on each platform"
-        C.Campaign_ID,                       -- Separate campaign identifiers
-        C.Campaign_Name,                     -- Separate campaign names
-        P.Platform_Name                      -- Separate Android and iOS
-),
-
-Platform_Installs AS (                       -- THEN: Calculate platform-wide installs
-    SELECT                                   -- Preserve individual campaign rows
-        Campaign_ID,                         -- Keep campaign identifier
-        Campaign_Name,                       -- Keep campaign name
-        Platform_Name,                       -- Keep platform information
-        Total_Installs,                      -- "Each campaign's total installs"
-        SUM(Total_Installs)                  -- "Combined installs generated by all campaigns"
-            OVER(PARTITION BY Platform_Name) -- "On that platform"
-            AS Total_Platform_Installs       -- Name the platform-wide total
-    FROM Campaign_Platform_Installs          -- Use FIRST CTE's campaign-platform totals
-),
-
-Platform_Contribution AS (                   -- NEXT: Calculate percentage contributions
-    SELECT                                   -- Retain campaign and platform information
-        Campaign_ID,                         -- "Campaign identifier"
-        Campaign_Name,                       -- "Campaign name"
-        Platform_Name,                       -- "Platform"
-        Total_Installs,                      -- "Installation total"
-        Total_Platform_Installs,             -- "Platform-wide total"
-        ROUND(100.0 * Total_Installs /        -- "Calculate each campaign's percentage"
-            NULLIF(Total_Platform_Installs, 0), 2) -- Divide by platform total safely
-            AS Platform_Contribution_Percent -- "Percentage contribution"
-    FROM Platform_Installs                   -- Use SECOND CTE's totals
-)
-
-SELECT                                       -- FINALLY: Display qualifying campaigns
-    Campaign_ID,                             -- "Campaign identifier"
-    Campaign_Name,                           -- "Campaign name"
-    Platform_Name,                           -- "Platform"
-    Total_Installs,                          -- "Installation total"
-    Total_Platform_Installs,                 -- "Platform-wide total"
-    Platform_Contribution_Percent            -- "Percentage contribution"
-FROM Platform_Contribution                   -- Use calculated percentage results
-WHERE Platform_Contribution_Percent >= 10    -- "Only campaigns contributing at least 10%"
-ORDER BY                                     -- "Sort by platform and highest contribution"
-    Platform_Name ASC,                       -- "By platform"
-    Platform_Contribution_Percent DESC,      -- "Highest contribution percentage first"
-    Campaign_ID ASC;                         -- Consistent ordering when values tie
-
-
-
-    /*
-
-    where in the full question is this stated?
-
-Odysseus, the clue is in the very first sentence of the full business question:
-
-    "For each Midnight Arcade marketing campaign operating on Android or iOS, calculate its total installs..."
-
-Break it down:
-
-    "For each marketing campaign" → GROUP BY C.Campaign_ID, C.Campaign_Name
-
-    "Operating on Android or iOS" → GROUP BY P.Platform_Name
-
-    "Calculate its total installs" → SUM(F.Installs)
-
-Together, these instructions mean calculate a separate installation total for each campaign on each platform.
-
-GROUP BY
-    C.Campaign_ID,
-    C.Campaign_Name,
-    P.Platform_Name
-
-The phrase "for each campaign on each platform" is my interpretation of the original wording, not an exact quotation.
-
-Your observation is valid: I should make the business question more explicit by saying "Calculate total installs separately for each campaign-platform combination (one total per campaign on Android and another on iOS)."
-
-That wording makes the GROUP BY requirement immediately recognisable. ⚔️ */
-
-
-
--- 6.6 — Ranking Functions / Group-Level Performance
--- 6.6.2 — Apply ROW_NUMBER()
--- Business question (full): For each of Midnight Arcade's 15
--- marketing campaigns, combine all marketing performance records
--- belonging to that campaign and calculate its total installations.
--- Identify each campaign by its unique identifier, name and
--- marketing channel. Using these campaign-level installation
--- totals, assign a unique sequential ranking number across all
--- 15 campaigns, starting with 1 for the campaign generating the
--- highest total installs and ending with 15 for the campaign
--- generating the lowest total installs. If two campaigns have
--- identical installation totals, assign the lower ranking number
--- to the campaign with the smaller Campaign_ID. Display one row
--- per campaign, showing its identifier, name, marketing channel,
--- total installs and ranking number, ordered from rank 1 to rank 15.
--- Business question (short): How can we assign a unique
--- installation ranking to all 15 Midnight Arcade campaigns,
--- from highest to lowest installs?
--- Task: Assign unique installation rankings across campaigns.
--- (Give each campaign a number based on its total installs.)
-
-;WITH Campaign_Installs AS (
-    SELECT
-        C.Campaign_ID,
-        C.Campaign_Name,
-        C.Marketing_Channel,
-        SUM(F.Installs) AS Total_Installs
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Campaign_Staging AS C
-        ON F.Campaign_ID = C.Campaign_ID
-    GROUP BY
-        C.Campaign_ID,
-        C.Campaign_Name,
-        C.Marketing_Channel
-),
-
-Campaign_Ranking AS (
-    SELECT
-        Campaign_ID,
-        Campaign_Name,
-        Marketing_Channel,
-        Total_Installs,
-        ROW_NUMBER() OVER(
-            ORDER BY Total_Installs DESC, Campaign_ID ASC
-        ) AS Campaign_Row_Number
-    FROM Campaign_Installs
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Marketing_Channel,
-    Total_Installs,
-    Campaign_Row_Number
-FROM Campaign_Ranking
-ORDER BY Campaign_Row_Number ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Ranks every marketing campaign by installation volume.
-
-A unique ranking number is assigned to each campaign,
-from the highest installs to the lowest.
-
-IMPORTANT:
-ROW_NUMBER() always produces unique ranking numbers.
-Campaign_ID resolves ties deterministically.
-
-This is an overall campaign ranking, not a separate
-ranking within each marketing channel.
-*/
-
-
-
-
--- 6.6 — Ranking Functions / Group-Level Performance
--- 6.6.3 — Apply RANK()
--- Business question (full): For each of Midnight Arcade's 15
--- marketing campaigns, combine all marketing performance
--- records belonging to the same campaign and calculate
--- its total installations. Identify each campaign by its
--- unique identifier, name and marketing channel. Using
--- these campaign-level installation totals, assign a
--- ranking across all campaigns from highest to lowest
--- installs, starting at rank 1. If two or more campaigns
--- generate identical installation totals, assign them
--- the same rank and leave the appropriate gap in
--- subsequent ranking numbers. Display one row per
--- campaign showing its identifier, name, marketing
--- channel, total installations and assigned rank,
--- ordered by rank and then campaign identifier.
--- Business question (short): How can we rank all Midnight
--- Arcade campaigns by total installations while assigning
--- equal ranks to campaigns with identical installation totals?
--- Task: Rank campaigns using RANK().
--- (Campaigns with equal installs share the same rank.)
-
-;WITH Campaign_Installs AS (
-    SELECT
-        C.Campaign_ID,
-        C.Campaign_Name,
-        C.Marketing_Channel,
-        SUM(F.Installs) AS Total_Installs
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Campaign_Staging AS C
-        ON F.Campaign_ID = C.Campaign_ID
-    GROUP BY
-        C.Campaign_ID,
-        C.Campaign_Name,
-        C.Marketing_Channel
-),
-
-Campaign_Ranking AS (
-    SELECT
-        Campaign_ID,
-        Campaign_Name,
-        Marketing_Channel,
-        Total_Installs,
-        RANK() OVER(
-            ORDER BY Total_Installs DESC
-        ) AS Campaign_Rank
-    FROM Campaign_Installs
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Marketing_Channel,
-    Total_Installs,
-    Campaign_Rank
-FROM Campaign_Ranking
-ORDER BY
-    Campaign_Rank ASC,
-    Campaign_ID ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Ranks all marketing campaigns by installation volume.
-
-Campaigns with identical installation totals receive
-the same rank.
-
-Subsequent ranking numbers may contain gaps.
-
-IMPORTANT:
-Unlike ROW_NUMBER(), RANK() does not assign a
-unique rank to campaigns with identical totals.
-
-Campaign_ID is used only to sort the final results,
-not to determine the ranking itself.
-*/
-
-
-
--- 6.6 — Ranking Functions / Group-Level Performance
--- 6.6.4 — Apply DENSE_RANK()
--- Business question (full): For each of Midnight Arcade's 15
--- marketing campaigns, combine all marketing performance
--- records belonging to the same campaign and calculate
--- its total installations. Identify each campaign by its
--- unique identifier, name and marketing channel. Using
--- these campaign-level installation totals, assign a
--- ranking across all 15 campaigns from highest to lowest
--- installs, starting at rank 1. If two or more campaigns
--- generate identical installation totals, assign them the
--- same ranking number, but unlike RANK(), do not leave
--- gaps in subsequent ranking numbers. Display one row per
--- campaign showing its identifier, name, marketing channel,
--- total installations and dense ranking number, ordered
--- by ranking number and then campaign identifier.
--- Business question (short): How can we rank all Midnight
--- Arcade campaigns by installations, giving tied campaigns
--- the same rank without skipping subsequent ranking numbers?
--- Task: Rank campaigns using DENSE_RANK().
--- (Equal installs share a rank, and no ranking numbers are skipped.)
-
-;WITH Campaign_Installs AS (
-    SELECT
-        C.Campaign_ID,
-        C.Campaign_Name,
-        C.Marketing_Channel,
-        SUM(F.Installs) AS Total_Installs
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Campaign_Staging AS C
-        ON F.Campaign_ID = C.Campaign_ID
-    GROUP BY
-        C.Campaign_ID,
-        C.Campaign_Name,
-        C.Marketing_Channel
-),
-
-Campaign_Ranking AS (
-    SELECT
-        Campaign_ID,
-        Campaign_Name,
-        Marketing_Channel,
-        Total_Installs,
-        DENSE_RANK() OVER(
-            ORDER BY Total_Installs DESC
-        ) AS Campaign_Dense_Rank
-    FROM Campaign_Installs
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Marketing_Channel,
-    Total_Installs,
-    Campaign_Dense_Rank
-FROM Campaign_Ranking
-ORDER BY
-    Campaign_Dense_Rank ASC,
-    Campaign_ID ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Ranks all marketing campaigns by installation volume.
-
-Campaigns with identical installation totals receive
-the same ranking number.
-
-Unlike RANK(), subsequent ranking numbers contain
-no gaps after ties.
-
-IMPORTANT:
-DENSE_RANK() is calculated using Total_Installs only.
-
-Campaign_ID determines the display order of tied
-campaigns, not their ranking numbers.
-
-The ranking is across all campaigns, not separately
-within marketing channels.
-*/
-
-
-
--- 6.6 — Ranking Functions / Group-Level Performance
--- 6.6.5 — Compare Handling of Tied Results
--- Business question (full): Midnight Arcade wants to understand
--- how three SQL ranking functions behave when marketing campaigns
--- generate identical installation totals. Using a small illustrative
--- dataset containing five campaigns, including two campaigns with
--- 500 installations and two campaigns with 300 installations,
--- assign three separate ranking columns across all five campaigns
--- based on total installations from highest to lowest. Use
--- ROW_NUMBER() to assign a unique sequential number to each
--- campaign, with Campaign_ID resolving ties; use RANK() to assign
--- equal ranking numbers to campaigns with identical installations
--- while leaving gaps afterward; and use DENSE_RANK() to assign
--- equal ranking numbers without leaving gaps. Display one row
--- per campaign showing its identifier, name, installation total
--- and all three ranking numbers side by side, ordered by highest
--- installations and then campaign identifier.
--- Business question (short): How do ROW_NUMBER(), RANK() and
--- DENSE_RANK() produce different results when campaigns
--- have identical installation totals?
--- Task: Compare how ranking functions handle identical totals.
--- (See which rankings share numbers and which skip numbers.)
-
-;WITH Sample_Campaign_Installs AS (
-    SELECT
-        Campaign_ID,
-        Campaign_Name,
-        Total_Installs
-    FROM (VALUES
-        (101, 'Campaign_A', 800),
-        (102, 'Campaign_B', 500),
-        (103, 'Campaign_C', 500),
-        (104, 'Campaign_D', 300),
-        (105, 'Campaign_E', 300)
-    ) AS S(Campaign_ID, Campaign_Name, Total_Installs)
-),
-
-Ranking_Comparison AS (
-    SELECT
-        Campaign_ID,
-        Campaign_Name,
-        Total_Installs,
-        ROW_NUMBER() OVER(
-            ORDER BY Total_Installs DESC, Campaign_ID ASC
-        ) AS Row_Number_Rank,
-        RANK() OVER(
-            ORDER BY Total_Installs DESC
-        ) AS Standard_Rank,
-        DENSE_RANK() OVER(
-            ORDER BY Total_Installs DESC
-        ) AS Dense_Rank
-    FROM Sample_Campaign_Installs
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Total_Installs,
-    Row_Number_Rank,
-    Standard_Rank,
-    Dense_Rank
-FROM Ranking_Comparison
-ORDER BY
-    Total_Installs DESC,
-    Campaign_ID ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Demonstrates how three ranking functions behave
-when multiple campaigns have identical installs.
-
-ROW_NUMBER(): Every campaign receives a unique number.
-RANK():       Tied campaigns share ranks; gaps follow.
-DENSE_RANK(): Tied campaigns share ranks; no gaps follow.
-
-IMPORTANT:
-These five campaigns and installation totals are
-illustrative, not actual Midnight Arcade performance.
-
-No database tables are created or modified.
-*/
-
-
-
-
-
--- 6.6 — Ranking Functions / Group-Level Performance
--- 6.6.6 — Rank Campaigns Independently Within Each Channel
--- Business question (full): For each Midnight Arcade marketing
--- campaign, combine all marketing performance records belonging
--- to that campaign and calculate its total installations.
--- Identify each campaign by its unique identifier, name and
--- marketing channel, and produce one summary row per campaign.
--- Next, separate these campaign-level results into their
--- respective marketing channels, such as Paid Search, Paid
--- Social, Paid Video and Creator Partnerships. Within each
--- marketing channel independently, assign a unique sequential
--- ranking number to its campaigns, starting with rank 1 for
--- the campaign generating the most installations in that
--- channel and continuing to the lowest-performing campaign
--- in that same channel. If two campaigns within a channel
--- have identical installation totals, assign the lower
--- ranking number to the campaign with the smaller Campaign_ID.
--- Restart the ranking at 1 whenever the marketing channel
--- changes. Display each campaign's identifier, name,
--- marketing channel, total installations and channel-specific
--- ranking number, ordered by marketing channel and then
--- ranking number.
--- Business question (short): Which campaigns rank highest
--- within each marketing channel when installation rankings
--- restart at 1 for every channel?
--- Task: Rank campaigns separately within marketing channels.
--- (Give campaigns a ranking inside their own channel.)
-
-;WITH Campaign_Installs AS (
-    SELECT
-        C.Campaign_ID,
-        C.Campaign_Name,
-        C.Marketing_Channel,
-        SUM(F.Installs) AS Total_Installs
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Campaign_Staging AS C
-        ON F.Campaign_ID = C.Campaign_ID
-    GROUP BY
-        C.Campaign_ID,
-        C.Campaign_Name,
-        C.Marketing_Channel
-),
-
-Channel_Campaign_Ranking AS (
-    SELECT
-        Campaign_ID,
-        Campaign_Name,
-        Marketing_Channel,
-        Total_Installs,
-        ROW_NUMBER() OVER(
-            PARTITION BY Marketing_Channel
-            ORDER BY Total_Installs DESC, Campaign_ID ASC
-        ) AS Channel_Campaign_Rank
-    FROM Campaign_Installs
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Marketing_Channel,
-    Total_Installs,
-    Channel_Campaign_Rank
-FROM Channel_Campaign_Ranking
-ORDER BY
-    Marketing_Channel ASC,
-    Channel_Campaign_Rank ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Ranks campaigns based on their installation volume,
-but compares each campaign only against others
-belonging to the same marketing channel.
-
-Every marketing channel starts its own rankings at 1.
-
-IMPORTANT:
-PARTITION BY Marketing_Channel restarts the rankings
-for each channel without combining or removing rows.
-
-ROW_NUMBER() assigns unique positions. Campaign_ID
-breaks ties in installation totals.
-
-This is a within-channel ranking, not an overall
-ranking across all Midnight Arcade campaigns.
-*/
-
-
-
-
-
-
-
--- 6.7 — Running Totals / Advertising Spend
--- 6.7.1 — Calculate Advertising Spend by Month
--- Business question (full): For Midnight Arcade's 2026
--- marketing performance, combine all marketing records
--- belonging to the same calendar month and calculate the
--- total advertising expenditure incurred during that month
--- across all marketing campaigns, platforms, cities and
--- customer segments. Use the marketing record's Date_ID
--- to identify its corresponding calendar year and month
--- from the date dimension. Produce one summary row for
--- each of the 12 months of 2026, showing the calendar year,
--- month number and total advertising spend for that month.
--- Display the results in chronological order from January
--- through December so the business can see how much it
--- spent on advertising during each individual month.
--- Business question (short): How much did Midnight Arcade
--- spend on advertising in each month of 2026?
--- Task: Calculate total advertising spend by calendar month.
--- (Add together every advertising cost in the same month.)
-
-SELECT
-    D.Year,
-    D.Month,
-    ROUND(SUM(F.Ad_Spend), 2) AS Monthly_Ad_Spend
-FROM Fact_Marketing_Staging AS F
-INNER JOIN Dim_Date_Staging AS D
-    ON F.Date_ID = D.Date_ID
-WHERE D.Year = 2026
-GROUP BY
-    D.Year,
-    D.Month
-ORDER BY
-    D.Year ASC,
-    D.Month ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Shows the total advertising expenditure incurred
-during each calendar month of 2026.
-
-Every campaign, platform, city and customer segment
-contributes to its corresponding monthly total.
-
-IMPORTANT:
-Each monthly figure represents expenditure during
-that month only, not cumulative expenditure.
-
-The cumulative running total will be calculated
-in sublisting 6.7.2 using a window function.
-*/
-
-
-
-
--- 6.7 — Running Totals / Advertising Spend
--- 6.7.2 — Calculate Cumulative Advertising Spend
--- Business question (full): For Midnight Arcade's 2026 marketing
--- performance, combine all marketing records belonging to the
--- same calendar month and calculate the total advertising
--- expenditure for each of the 12 months, across all campaigns,
--- platforms, cities and customer segments. Use each marketing
--- record's Date_ID to retrieve its calendar year and month
--- from the date dimension, and produce one summary row per
--- calendar month. Next, arrange these monthly totals
--- chronologically from January through December and calculate
--- a cumulative advertising expenditure for each month by
--- adding that month's advertising spend to the combined
--- advertising spend of every preceding month in 2026,
--- including the current month. Display the calendar year,
--- month number, individual monthly advertising expenditure
--- and cumulative advertising expenditure, ensuring January's
--- cumulative spend equals January's monthly spend and
--- December's cumulative spend equals the total annual
--- advertising expenditure.
--- Business question (short): How much has Midnight Arcade
--- spent on advertising cumulatively by the end of each
--- month in 2026?
--- Task: Calculate monthly and cumulative advertising spend.
--- (Keep adding each month's spend to the previous total.)
-
-;WITH Monthly_Ad_Spend AS (
-    SELECT
-        D.Year,
-        D.Month,
-        ROUND(SUM(F.Ad_Spend), 2) AS Monthly_Ad_Spend
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Date_Staging AS D
-        ON F.Date_ID = D.Date_ID
-    WHERE D.Year = 2026
-    GROUP BY
-        D.Year,
-        D.Month
-),
-
-Cumulative_Ad_Spend AS (
-    SELECT
-        Year,
-        Month,
-        Monthly_Ad_Spend,
-        SUM(Monthly_Ad_Spend) OVER(
-            ORDER BY Year ASC, Month ASC
-            ROWS BETWEEN UNBOUNDED PRECEDING
-                     AND CURRENT ROW
-        ) AS Cumulative_Ad_Spend
-    FROM Monthly_Ad_Spend
-)
-
-SELECT
-    Year,
-    Month,
-    Monthly_Ad_Spend,
-    Cumulative_Ad_Spend
-FROM Cumulative_Ad_Spend
-ORDER BY
-    Year ASC,
-    Month ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Shows the advertising expenditure for each month and
-the total amount spent from January through that month.
-
-Monthly_Ad_Spend measures expenditure in one month.
-
-Cumulative_Ad_Spend measures all expenditure incurred
-from the beginning of the year through that month.
-
-IMPORTANT:
-UNBOUNDED PRECEDING starts the calculation at January.
-CURRENT ROW includes the month currently being calculated.
-
-The December cumulative total should equal A$33,450.00.
-*/
-
-
-
-
--- 6.7 — Running Totals / Advertising Spend
--- 6.7.3 — Compare Monthly and Cumulative Expenditure
--- Business question (full): For Midnight Arcade's 2026
--- marketing performance, combine all marketing records
--- belonging to the same calendar month and calculate total
--- advertising expenditure separately for each of the 12
--- months, across all campaigns, platforms, cities and
--- customer segments. Use each marketing record's Date_ID
--- to retrieve the corresponding year and month from the date
--- dimension, and produce one summary row per calendar month.
--- Next, calculate the cumulative advertising expenditure for
--- each month by adding its monthly spend to the expenditure
--- of all preceding months in 2026, including the current month.
--- Using these monthly and cumulative totals, calculate what
--- percentage of the cumulative expenditure was incurred during
--- that individual month, dividing monthly spend by cumulative
--- spend and multiplying by 100, rounded to two decimal places.
--- Display the calendar year, month number, monthly advertising
--- spend, cumulative advertising spend and monthly percentage
--- of cumulative spend, ordered chronologically from January
--- through December.
--- Business question (short): How much did Midnight Arcade
--- spend each month, how much had it spent cumulatively, and
--- what percentage of that cumulative total came from the
--- current month?
--- Task: Compare each month's spend against its running total.
--- (Find what portion of the money spent so far came from this month.)
-
-;WITH Monthly_Ad_Spend AS (
-    SELECT
-        D.Year,
-        D.Month,
-        ROUND(SUM(F.Ad_Spend), 2) AS Monthly_Ad_Spend
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Date_Staging AS D
-        ON F.Date_ID = D.Date_ID
-    WHERE D.Year = 2026
-    GROUP BY
-        D.Year,
-        D.Month
-),
-
-Cumulative_Ad_Spend AS (
-    SELECT
-        Year,
-        Month,
-        Monthly_Ad_Spend,
-        SUM(Monthly_Ad_Spend) OVER(
-            ORDER BY Year ASC, Month ASC
-            ROWS BETWEEN UNBOUNDED PRECEDING
-                     AND CURRENT ROW
-        ) AS Cumulative_Ad_Spend
-    FROM Monthly_Ad_Spend
-)
-
-SELECT
-    Year,
-    Month,
-    Monthly_Ad_Spend,
-    Cumulative_Ad_Spend,
-    ROUND(100.0 * Monthly_Ad_Spend /
-        NULLIF(Cumulative_Ad_Spend, 0), 2)
-        AS Monthly_Share_Of_Cumulative_Percent
-FROM Cumulative_Ad_Spend
-ORDER BY
-    Year ASC,
-    Month ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Compares the advertising expenditure incurred in each
-month against the total expenditure accumulated so far.
-
-Monthly_Ad_Spend:
-The money spent during the individual month.
-
-Cumulative_Ad_Spend:
-All money spent from January through that month.
-
-Monthly_Share_Of_Cumulative_Percent:
-How much of the cumulative spending occurred
-during the current month.
-
-IMPORTANT:
-This percentage is NOT the month's share of the
-entire annual budget. Its denominator changes
-every month as cumulative expenditure increases.
-
-January should equal 100% because no earlier
-2026 expenditure has accumulated.
-
-December's cumulative spend should equal A$33,450.00.
-*/
-
-
-
--- 6.7 — Running Totals / Advertising Spend
--- 6.7.4 — Identify Periods With Substantial Increases in Spend
--- Business question (full): For Midnight Arcade's 2026 marketing
--- performance, combine all advertising expenditure records
--- belonging to the same calendar month and calculate total
--- advertising spend separately for each of the 12 months,
--- across all marketing campaigns, platforms, cities and
--- customer segments. Use each record's Date_ID to retrieve
--- its calendar year and month from the date dimension,
--- producing one summary row per calendar month. Next,
--- arrange the monthly totals chronologically from January
--- through December and retrieve the immediately preceding
--- month's advertising spend for each month. Compare each
--- month's expenditure against the previous month's expenditure
--- to calculate the monetary difference and percentage change,
--- dividing the difference by the previous month's spend and
--- multiplying by 100, rounded to two decimal places.
--- Classify months with an expenditure increase of at least 10%
--- compared with the previous month as SUBSTANTIAL INCREASE,
--- months with smaller positive increases as SMALL INCREASE,
--- months with decreased expenditure as DECREASE, and months
--- with unchanged expenditure as NO CHANGE. Label January as
--- BASELINE, since no preceding month exists within the
--- reporting year, and label any month whose preceding
--- month's spend is zero as NO COMPARABLE BASELINE. Display
--- the year, month, current monthly advertising spend,
--- previous monthly advertising spend, monetary difference,
--- percentage change and expenditure classification, ordered
--- chronologically from January through December.
--- Business question (short): Which months experienced
--- advertising spending increases of at least 10%
--- compared with the previous month?
--- Task: Identify substantial month-over-month spending increases.
--- (Compare each month with the one before it.)
-
-;WITH Monthly_Ad_Spend AS (
-    SELECT
-        D.Year,
-        D.Month,
-        ROUND(SUM(F.Ad_Spend), 2) AS Monthly_Ad_Spend
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Date_Staging AS D
-        ON F.Date_ID = D.Date_ID
-    WHERE D.Year = 2026
-    GROUP BY
-        D.Year,
-        D.Month
-),
-
-Previous_Month_Spend AS (
-    SELECT
-        Year,
-        Month,
-        Monthly_Ad_Spend,
-        LAG(Monthly_Ad_Spend) OVER(
-            ORDER BY Year ASC, Month ASC
-        ) AS Previous_Month_Ad_Spend
-    FROM Monthly_Ad_Spend
-),
-
-Monthly_Spend_Change AS (
-    SELECT
-        Year,
-        Month,
-        Monthly_Ad_Spend,
-        Previous_Month_Ad_Spend,
-        Monthly_Ad_Spend - Previous_Month_Ad_Spend
-            AS Spend_Difference,
-        ROUND(100.0 * (
-            Monthly_Ad_Spend - Previous_Month_Ad_Spend
-        ) / NULLIF(Previous_Month_Ad_Spend, 0), 2)
-            AS Spend_Change_Percent
-    FROM Previous_Month_Spend
-)
-
-SELECT
-    Year,
-    Month,
-    Monthly_Ad_Spend,
-    Previous_Month_Ad_Spend,
-    Spend_Difference,
-    Spend_Change_Percent,
-    CASE
-        WHEN Previous_Month_Ad_Spend IS NULL
-            THEN 'BASELINE'
-        WHEN Previous_Month_Ad_Spend = 0
-            THEN 'NO COMPARABLE BASELINE'
-        WHEN Spend_Change_Percent >= 10
-            THEN 'SUBSTANTIAL INCREASE'
-        WHEN Spend_Change_Percent > 0
-            THEN 'SMALL INCREASE'
-        WHEN Spend_Change_Percent < 0
-            THEN 'DECREASE'
-        ELSE 'NO CHANGE'
-    END AS Spend_Change_Category
-FROM Monthly_Spend_Change
-ORDER BY
-    Year ASC,
-    Month ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Identifies when monthly advertising spending increased
-or decreased relative to the preceding month.
-
-Months with spending increases of at least 10% are
-classified as substantial increases.
-
-IMPORTANT:
-January has no preceding month within the reporting year,
-so its comparison values are NULL.
-
-A previous-month spend of zero prevents a meaningful
-percentage-change calculation.
-
-This query measures changes in expenditure, not whether
-the additional advertising spend generated better results.
-*/
-
-
-
-
--- 6.8 — Rolling Averages / Registration Trends
--- 6.8.1 — Aggregate Registrations by Month
--- Business question (full): For Midnight Arcade's 2026
--- marketing performance, examine all marketing observation
--- records and calculate the total number of attributed
--- registrations generated during each calendar month. Use
--- each marketing record's Date_ID to retrieve its corresponding
--- calendar year and month from the date dimension. Combine
--- registration counts from every marketing campaign, platform,
--- city and customer segment belonging to the same month,
--- without separating the results by those individual dimensions.
--- Produce exactly one summary row per calendar month of 2026,
--- showing the calendar year, month number and total attributed
--- registrations generated during that month. Display the 12
--- monthly results in chronological order from January through
--- December, so the business can examine registration volume
--- over time and subsequently calculate a three-month moving
--- average.
--- Business question (short): How many attributed registrations
--- did Midnight Arcade generate during each month of 2026?
--- Task: Calculate monthly attributed registrations.
--- (Add together all registrations belonging to the same month.)
-
-SELECT
-    D.Year,
-    D.Month,
-    SUM(F.Attributed_Registrations) AS Monthly_Registrations
-FROM Fact_Marketing_Staging AS F
-INNER JOIN Dim_Date_Staging AS D
-    ON F.Date_ID = D.Date_ID
-WHERE D.Year = 2026
-GROUP BY
-    D.Year,
-    D.Month
-ORDER BY
-    D.Year ASC,
-    D.Month ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Shows the total attributed registrations generated
-during each month of 2026.
-
-All campaigns, platforms, cities and customer segments
-contribute to their corresponding monthly total.
-
-IMPORTANT:
-This query calculates monthly registrations only.
-
-It does not yet calculate a rolling average.
-That analysis begins in sublisting 6.8.2.
-*/
-
-
-
--- 6.8 — Rolling Averages / Registration Trends
--- 6.8.2 — Apply a Three-Row Rolling Window
--- Business question (full): For Midnight Arcade's 2026 marketing
--- performance, combine all marketing observation records belonging
--- to the same calendar month and calculate the total attributed
--- registrations generated during each of the 12 months. Use each
--- marketing record's Date_ID to retrieve its calendar year and
--- month from the date dimension, and produce one summary row per
--- month. Next, arrange these monthly registration totals
--- chronologically from January through December and establish
--- a rolling window consisting of the current month and up to
--- two immediately preceding months. For each month, count how
--- many monthly rows are included in that rolling window and
--- calculate the combined registrations generated within those
--- included months. Display the calendar year, month number,
--- individual monthly registrations, number of months included
--- in the window and total registrations across the rolling
--- window, ordered from January through December. Allow January
--- and February to use partial windows because fewer than three
--- months of 2026 data are available at the beginning of the year.
--- Business question (short): How can Midnight Arcade examine
--- registrations within a moving three-month window, including
--- partial windows at the beginning of the year?
--- Task: Establish a three-row rolling registration window.
--- (Look at this month and the two months before it.)
-
-;WITH Monthly_Registrations AS (
-    SELECT
-        D.Year,
-        D.Month,
-        SUM(F.Attributed_Registrations)
-            AS Monthly_Registrations
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Date_Staging AS D
-        ON F.Date_ID = D.Date_ID
-    WHERE D.Year = 2026
-    GROUP BY
-        D.Year,
-        D.Month
-),
-
-Rolling_Registration_Window AS (
-    SELECT
-        Year,
-        Month,
-        Monthly_Registrations,
-        COUNT(*) OVER(
-            ORDER BY Year ASC, Month ASC
-            ROWS BETWEEN 2 PRECEDING AND CURRENT ROW
-        ) AS Months_In_Window,
-        SUM(Monthly_Registrations) OVER(
-            ORDER BY Year ASC, Month ASC
-            ROWS BETWEEN 2 PRECEDING AND CURRENT ROW
-        ) AS Rolling_Three_Month_Registrations
-    FROM Monthly_Registrations
-)
-
-SELECT
-    Year,
-    Month,
-    Monthly_Registrations,
-    Months_In_Window,
-    Rolling_Three_Month_Registrations
-FROM Rolling_Registration_Window
-ORDER BY
-    Year ASC,
-    Month ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Shows the number of registrations generated during
-the current month and up to two preceding months.
-
-The window moves forward one month at a time.
-
-January includes 1 month.
-February includes 2 months.
-March onward includes 3 months.
-
-IMPORTANT:
-ROWS BETWEEN 2 PRECEDING AND CURRENT ROW
-defines the moving window.
-
-COUNT(*) shows how many monthly rows are included.
-SUM() adds registrations across those rows.
-
-This assumes one row exists for every calendar month.
-
-The moving AVERAGE will be introduced in 6.8.3.
-*/
-
-
-
-
--- 6.8 — Rolling Averages / Registration Trends
--- 6.8.3 — Calculate the Three-Month Moving Average
--- Business question (full): For Midnight Arcade's 2026 marketing performance, combine all marketing observation records belonging to the same calendar month and calculate the total attributed registrations separately for each of the 12 months. Use each marketing record's Date_ID to retrieve its corresponding calendar year and month from the date dimension, producing exactly one summary row per calendar month across all marketing campaigns, platforms, cities and customer segments. Next, arrange the monthly registration totals in chronological order from January through December and establish a moving window containing the current month and up to two immediately preceding months. For each month, calculate the average monthly registrations across the months included in that window using AVG(), rounded to two decimal places. Allow January's average to use only January, February's average to use January and February, and March onward to use three consecutive months. Display the calendar year, month number, monthly registrations and three-month moving average, ordered chronologically from January through December, so Midnight Arcade can observe the underlying registration trend rather than relying exclusively on individual monthly fluctuations.
--- Business question (short): What is Midnight Arcade's
--- three-month moving average of attributed registrations
--- for each month of 2026?
--- Task: Calculate the three-month moving average.
--- (Average this month's registrations and up to two earlier months.)
-
-;WITH Monthly_Registrations AS (
-    SELECT
-        D.Year,
-        D.Month,
-        SUM(F.Attributed_Registrations)
-            AS Monthly_Registrations
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Date_Staging AS D
-        ON F.Date_ID = D.Date_ID
-    WHERE D.Year = 2026
-    GROUP BY
-        D.Year,
-        D.Month
-),
-
-Registration_Moving_Average AS (
-    SELECT
-        Year,
-        Month,
-        Monthly_Registrations,
-        ROUND(
-            AVG(CAST(Monthly_Registrations AS DECIMAL(18,2)))
-            OVER(
-                ORDER BY Year ASC, Month ASC
-                ROWS BETWEEN 2 PRECEDING AND CURRENT ROW
-            ), 2
-        ) AS Three_Month_Moving_Average
-    FROM Monthly_Registrations
-)
-
-SELECT
-    Year,
-    Month,
-    Monthly_Registrations,
-    Three_Month_Moving_Average
-FROM Registration_Moving_Average
-ORDER BY
-    Year ASC,
-    Month ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Shows monthly attributed registrations alongside
-their three-month moving average.
-
-The moving average smooths short-term fluctuations
-and helps reveal the underlying registration trend.
-
-IMPORTANT:
-January uses one month and February uses two months,
-because the reporting year begins in January.
-
-CAST(... AS DECIMAL(18,2)) prevents integer-only
-averaging and preserves fractional results.
-
-March onward uses the current month plus the two
-preceding months, assuming every month is present.
-*/
-
-
-
--- 6.8 — Rolling Averages / Registration Trends
--- 6.8.4 — Compare Actual Registrations Against the Moving Average
--- Business question (full): For Midnight Arcade's 2026 marketing
--- performance, combine all marketing observation records
--- belonging to the same calendar month and calculate the
--- total attributed registrations separately for each of the
--- 12 months. Use each marketing record's Date_ID to retrieve
--- its corresponding calendar year and month from the date
--- dimension, producing exactly one summary row per month
--- across all marketing campaigns, platforms, cities and
--- customer segments. Next, arrange these monthly registration
--- totals chronologically from January through December and
--- calculate a three-month moving average using the current
--- month and up to two immediately preceding months, rounded
--- to two decimal places. For each month, compare its actual
--- registrations against its three-month moving average by
--- subtracting the moving average from the actual registrations,
--- then calculate the percentage deviation relative to the
--- moving average, rounded to two decimal places. Classify
--- months with actual registrations greater than the moving
--- average as ABOVE AVERAGE, months with fewer registrations
--- as BELOW AVERAGE, and months with equal registrations as
--- ON AVERAGE. Display the calendar year, month number,
--- actual monthly registrations, three-month moving average,
--- numerical deviation, percentage deviation and performance
--- classification, ordered chronologically from January
--- through December.
--- Business question (short): Which months generated
--- registrations above or below their three-month moving
--- average, and by how much?
--- Task: Compare actual registrations with the moving average.
--- (Find how far each month is above or below its recent average.)
-
-;WITH Monthly_Registrations AS (
-    SELECT
-        D.Year,
-        D.Month,
-        SUM(F.Attributed_Registrations)
-            AS Monthly_Registrations
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Date_Staging AS D
-        ON F.Date_ID = D.Date_ID
-    WHERE D.Year = 2026
-    GROUP BY
-        D.Year,
-        D.Month
-),
-
-Registration_Moving_Average AS (
-    SELECT
-        Year,
-        Month,
-        Monthly_Registrations,
-        ROUND(
-            AVG(CAST(Monthly_Registrations AS DECIMAL(18,2)))
-            OVER(
-                ORDER BY Year ASC, Month ASC
-                ROWS BETWEEN 2 PRECEDING AND CURRENT ROW
-            ), 2
-        ) AS Three_Month_Moving_Average
-    FROM Monthly_Registrations
-),
-
-Registration_Deviation AS (
-    SELECT
-        Year,
-        Month,
-        Monthly_Registrations,
-        Three_Month_Moving_Average,
-        Monthly_Registrations - Three_Month_Moving_Average
-            AS Registration_Deviation,
-        ROUND(100.0 * (
-            Monthly_Registrations - Three_Month_Moving_Average
-        ) / NULLIF(Three_Month_Moving_Average, 0), 2)
-            AS Registration_Deviation_Percent
-    FROM Registration_Moving_Average
-)
-
-SELECT
-    Year,
-    Month,
-    Monthly_Registrations,
-    Three_Month_Moving_Average,
-    Registration_Deviation,
-    Registration_Deviation_Percent,
-    CASE
-        WHEN Registration_Deviation > 0 THEN 'ABOVE AVERAGE'
-        WHEN Registration_Deviation < 0 THEN 'BELOW AVERAGE'
-        ELSE 'ON AVERAGE'
-    END AS Registration_Performance
-FROM Registration_Deviation
-ORDER BY
-    Year ASC,
-    Month ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Identifies months with more or fewer registrations
-than their recent three-month moving average.
-
-Positive deviation = above the moving average.
-Negative deviation = below the moving average.
-Zero deviation = equal to the moving average.
-
-IMPORTANT:
-January uses a one-month window, so its deviation
-should be zero.
-
-February uses a two-month window.
-March onward uses three months.
-
-The moving average includes the current month.
-
-Above or below average does not automatically mean
-the campaign strategy succeeded or failed.
-*/
-
-
-
-
--- 6.8 — Rolling Averages / Registration Trends
--- 6.8.5 — Interpret Underlying Trends and Fluctuations
--- Business question (full): For Midnight Arcade's 2026
--- marketing performance, combine all marketing observation
--- records belonging to the same calendar month and calculate
--- total attributed registrations separately for each of the
--- 12 months. Use each marketing record's Date_ID to retrieve
--- its calendar year and month from the date dimension,
--- producing one summary row per month across all campaigns,
--- platforms, cities and customer segments. Next, calculate
--- the three-month moving average of registrations for each
--- month, using the current month and up to two preceding
--- months, and compare actual monthly registrations against
--- that moving average. Using these monthly results, produce
--- one consolidated summary row for 2026 showing the total
--- annual registrations, the highest monthly registration
--- count, the highest three-month moving average, the number
--- of months above the moving average, the number of months
--- below the moving average, and the number of months exactly
--- on the moving average. Finally, compare January's moving
--- average with December's moving average to calculate the
--- overall numerical and percentage change between the
--- beginning and end of the reporting year, rounded to two
--- decimal places, so the business can interpret the underlying
--- registration trend and fluctuations without examining every
--- monthly record individually.
--- Business question (short): What does Midnight Arcade's
--- 2026 registration performance reveal about its underlying
--- trend and monthly fluctuations?
--- Task: Summarise annual registration trends and deviations.
--- (Turn twelve monthly results into one business summary.)
-
-;WITH Monthly_Registrations AS (
-    SELECT
-        D.Year,
-        D.Month,
-        SUM(F.Attributed_Registrations)
-            AS Monthly_Registrations
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Date_Staging AS D
-        ON F.Date_ID = D.Date_ID
-    WHERE D.Year = 2026
-    GROUP BY
-        D.Year,
-        D.Month
-),
-
-Registration_Moving_Average AS (
-    SELECT
-        Year,
-        Month,
-        Monthly_Registrations,
-        ROUND(
-            AVG(CAST(Monthly_Registrations AS DECIMAL(18,2)))
-            OVER(
-                ORDER BY Year ASC, Month ASC
-                ROWS BETWEEN 2 PRECEDING AND CURRENT ROW
-            ), 2
-        ) AS Three_Month_Moving_Average
-    FROM Monthly_Registrations
-),
-
-Registration_Trend_Summary AS (
-    SELECT
-        Year,
-        SUM(Monthly_Registrations)
-            AS Annual_Registrations,
-        MAX(Monthly_Registrations)
-            AS Highest_Monthly_Registrations,
-        MAX(Three_Month_Moving_Average)
-            AS Highest_Moving_Average,
-        SUM(CASE
-            WHEN Monthly_Registrations > Three_Month_Moving_Average
-            THEN 1 ELSE 0 END) AS Months_Above_Average,
-        SUM(CASE
-            WHEN Monthly_Registrations < Three_Month_Moving_Average
-            THEN 1 ELSE 0 END) AS Months_Below_Average,
-        SUM(CASE
-            WHEN Monthly_Registrations = Three_Month_Moving_Average
-            THEN 1 ELSE 0 END) AS Months_On_Average,
-        MAX(CASE WHEN Month = 1
-            THEN Three_Month_Moving_Average END)
-            AS January_Moving_Average,
-        MAX(CASE WHEN Month = 12
-            THEN Three_Month_Moving_Average END)
-            AS December_Moving_Average
-    FROM Registration_Moving_Average
-    GROUP BY Year
-)
-
-SELECT
-    Year,
-    Annual_Registrations,
-    Highest_Monthly_Registrations,
-    Highest_Moving_Average,
-    Months_Above_Average,
-    Months_Below_Average,
-    Months_On_Average,
-    January_Moving_Average,
-    December_Moving_Average,
-    December_Moving_Average - January_Moving_Average
-        AS Moving_Average_Change,
-    ROUND(100.0 * (
-        December_Moving_Average - January_Moving_Average
-    ) / NULLIF(January_Moving_Average, 0), 2)
-        AS Moving_Average_Change_Percent
-FROM Registration_Trend_Summary
-ORDER BY Year ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Summarises the entire year of registration activity
-into a single business-level performance report.
-
-Shows annual registrations, peak registration volume,
-highest moving average and counts of months performing
-above, below or exactly on their moving average.
-
-Compares the beginning and ending moving averages
-to describe the broad direction of registration activity.
-
-IMPORTANT:
-January's moving average uses only January's data,
-while December's uses October through December.
-
-Therefore, the beginning-to-end comparison is
-directional and uses unequal window lengths.
-
-A positive change indicates a higher ending moving
-average, not necessarily continuous monthly growth.
-*/ 
-
-
--- 6.9 — LAG / LEAD / Period Comparisons
--- 6.9.1 — Retrieve Previous-Month Installs Using LAG()
--- Business question (full): For Midnight Arcade's 2026 marketing performance, examine all marketing observation records and calculate the total number of installations generated separately during each calendar month. Use each marketing record's Date_ID to retrieve its corresponding calendar year and month from the date dimension, combining installation counts from all marketing campaigns, platforms, cities and customer segments into one summary row per month. Next, arrange these monthly installation totals chronologically from January through December and retrieve the immediately preceding month's total installations for each month using the LAG() window function. Display the calendar year, month number, current month's total installations and previous month's total installations, ordered from January through December. Return NULL for January's previous-month installations because December 2025 is outside the reporting period.
--- Business question (short): How many installs did Midnight
--- Arcade generate each month, and how many were generated
--- in the immediately preceding month?
--- Task: Retrieve previous-month installations using LAG().
--- (Show each month's installs beside the month before it.)
-
-;WITH Monthly_Installs AS (
-    SELECT
-        D.Year,
-        D.Month,
-        SUM(F.Installs) AS Monthly_Installs
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Date_Staging AS D
-        ON F.Date_ID = D.Date_ID
-    WHERE D.Year = 2026
-    GROUP BY
-        D.Year,
-        D.Month
-),
-
-Previous_Month_Installs AS (
-    SELECT
-        Year,
-        Month,
-        Monthly_Installs,
-        LAG(Monthly_Installs) OVER(
-            ORDER BY Year ASC, Month ASC
-        ) AS Previous_Month_Installs
-    FROM Monthly_Installs
-)
-
-SELECT
-    Year,
-    Month,
-    Monthly_Installs,
-    Previous_Month_Installs
-FROM Previous_Month_Installs
-ORDER BY
-    Year ASC,
-    Month ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Shows each month's installations alongside the
-installations generated in the preceding month.
-
-LAG() retrieves a value from an earlier row without
-requiring a self-join.
-
-IMPORTANT:
-January returns NULL because there is no earlier
-monthly row within the selected 2026 reporting period.
-
-LAG() looks at the preceding row in the specified
-order, so this works as a previous-calendar-month
-comparison when all 12 months are present.
-
-This query retrieves previous-month values only.
-The actual growth calculations come in 6.9.3.
-*/
-
-
-
--- 6.9 — LAG / LEAD / Period Comparisons
--- 6.9.2 — Retrieve Next-Month Installs Using LEAD()
--- Business question (full): For Midnight Arcade's 2026 marketing
--- performance, examine all marketing observation records and
--- calculate the total number of installations generated separately
--- during each calendar month. Use each marketing record's Date_ID
--- to retrieve its corresponding calendar year and month from the
--- date dimension, combining installation counts from all marketing
--- campaigns, platforms, cities and customer segments into one
--- summary row per month. Next, arrange these monthly installation
--- totals chronologically from January through December and retrieve
--- the immediately following month's total installations for each
--- month using the LEAD() window function. Display the calendar year,
--- month number, current month's total installations and next month's
--- total installations, ordered from January through December.
--- Return NULL for December's next-month installations because
--- January 2027 is outside the reporting period.
--- Business question (short): How many installs did Midnight
--- Arcade generate each month, and how many were generated
--- in the immediately following month?
--- Task: Retrieve next-month installations using LEAD().
--- (Show each month's installs beside the month after it.)
-
-;WITH Monthly_Installs AS (
-    SELECT
-        D.Year,
-        D.Month,
-        SUM(F.Installs) AS Monthly_Installs
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Date_Staging AS D
-        ON F.Date_ID = D.Date_ID
-    WHERE D.Year = 2026
-    GROUP BY
-        D.Year,
-        D.Month
-),
-
-Next_Month_Installs AS (
-    SELECT
-        Year,
-        Month,
-        Monthly_Installs,
-        LEAD(Monthly_Installs) OVER(
-            ORDER BY Year ASC, Month ASC
-        ) AS Next_Month_Installs
-    FROM Monthly_Installs
-)
-
-SELECT
-    Year,
-    Month,
-    Monthly_Installs,
-    Next_Month_Installs
-FROM Next_Month_Installs
-ORDER BY
-    Year ASC,
-    Month ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Shows each month's installations alongside the
-installations generated in the following month.
-
-LEAD() retrieves a value from a later row without
-requiring a self-join.
-
-IMPORTANT:
-December returns NULL because there is no next
-monthly row within the selected 2026 reporting period.
-
-LEAD() looks at the following row in the specified
-order, so this works as a next-calendar-month comparison
-when all 12 months are present.
-
-This query retrieves next-month values only.
-Installation differences are calculated in 6.9.3.
-*/
-
-
-
--- 6.9 — LAG / LEAD / Period Comparisons
--- 6.9.3 — Calculate Differences Between Periods
--- Business question (full): For Midnight Arcade's 2026
--- marketing performance, combine all marketing observation
--- records belonging to the same calendar month and calculate
--- total installations separately for each of the 12 months,
--- across all marketing campaigns, platforms, cities and
--- customer segments. Use each marketing record's Date_ID to
--- retrieve its calendar year and month from the date
--- dimension, producing exactly one summary row per calendar
--- month. Next, arrange these monthly installation totals
--- chronologically from January through December. For each
--- month, retrieve the immediately preceding month's
--- installations using LAG() and the immediately following
--- month's installations using LEAD(). Calculate the difference
--- between the current month and the previous month by
--- subtracting previous-month installations from current-month
--- installations. Also calculate the difference between the
--- next month and the current month by subtracting current-month
--- installations from next-month installations. Display the
--- calendar year, month number, current-month installs,
--- previous-month installs, next-month installs and both
--- installation differences, ordered chronologically from
--- January through December. Preserve NULL for January's
--- previous-month difference and December's next-month
--- difference because those comparison periods fall outside 2026.
--- Business question (short): How many more or fewer installations
--- did Midnight Arcade generate compared with the preceding month,
--- and how much did installations change in the following month?
--- Task: Calculate installation differences between adjacent months.
--- (Subtract one month's installs from the next month's installs.)
-
-;WITH Monthly_Installs AS (
-    SELECT
-        D.Year,
-        D.Month,
-        SUM(F.Installs) AS Monthly_Installs
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Date_Staging AS D
-        ON F.Date_ID = D.Date_ID
-    WHERE D.Year = 2026
-    GROUP BY
-        D.Year,
-        D.Month
-),
-
-Adjacent_Month_Installs AS (
-    SELECT
-        Year,
-        Month,
-        Monthly_Installs,
-        LAG(Monthly_Installs) OVER(
-            ORDER BY Year ASC, Month ASC
-        ) AS Previous_Month_Installs,
-        LEAD(Monthly_Installs) OVER(
-            ORDER BY Year ASC, Month ASC
-        ) AS Next_Month_Installs
-    FROM Monthly_Installs
-)
-
-SELECT
-    Year,
-    Month,
-    Monthly_Installs,
-    Previous_Month_Installs,
-    Next_Month_Installs,
-    Monthly_Installs - Previous_Month_Installs
-        AS Previous_Month_Difference,
-    Next_Month_Installs - Monthly_Installs
-        AS Next_Month_Difference
-FROM Adjacent_Month_Installs
-ORDER BY
-    Year ASC,
-    Month ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Shows how installation volume changes between
-consecutive calendar months.
-
-Previous_Month_Difference:
-Current month minus the immediately preceding month.
-
-Next_Month_Difference:
-Immediately following month minus the current month.
-
-Positive differences indicate an increase.
-Negative differences indicate a decrease.
-Zero indicates unchanged installation volume.
-
-IMPORTANT:
-January's previous-month comparison is NULL.
-December's next-month comparison is NULL.
-
-These represent missing comparison periods,
-not zero installation differences.
-
-This query calculates numerical differences only.
-Growth and contraction classifications follow in 6.9.4.
-*/
-
-
-
-
--- 6.9 — LAG / LEAD / Period Comparisons
--- 6.9.4 — Identify Growth and Contraction
--- Business question (full): For Midnight Arcade's 2026 marketing performance, combine all marketing observation records belonging to the same calendar month and calculate the total installations generated separately during each of the 12 months, across all marketing campaigns, platforms, cities and customer segments. Use each marketing record's Date_ID to retrieve its corresponding calendar year and month from the date dimension, producing one summary row per calendar month. Next, arrange these monthly installation totals chronologically from January through December and retrieve the immediately preceding month's total installations for each month using LAG(). For each month with an available previous-month value, calculate the numerical difference by subtracting previous-month installations from current-month installations, and calculate the percentage change by dividing this difference by previous-month installations and multiplying by 100, rounded to two decimal places. Classify each month as GROWTH when current-month installations exceed previous-month installations, CONTRACTION when installations decrease, or NO CHANGE when installation totals are identical. Classify January as BASELINE because no previous month exists within 2026, and use NO COMPARABLE BASELINE if the preceding month's installation total is zero. Display the calendar year, month number, current monthly installations, previous-month installations, numerical difference, percentage change and performance classification, ordered chronologically from January through December.
--- Business question (short): Which months experienced installation
--- growth or contraction compared with the previous month,
--- and what was the percentage change?
--- Task: Classify monthly installation growth and contraction.
--- (Compare this month with last month and label the result.)
-
-;WITH Monthly_Installs AS (
-    SELECT
-        D.Year,
-        D.Month,
-        SUM(F.Installs) AS Monthly_Installs
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Date_Staging AS D
-        ON F.Date_ID = D.Date_ID
-    WHERE D.Year = 2026
-    GROUP BY
-        D.Year,
-        D.Month
-),
-
-Previous_Month_Installs AS (
-    SELECT
-        Year,
-        Month,
-        Monthly_Installs,
-        LAG(Monthly_Installs) OVER(
-            ORDER BY Year ASC, Month ASC
-        ) AS Previous_Month_Installs
-    FROM Monthly_Installs
-),
-
-Installation_Change AS (
-    SELECT
-        Year,
-        Month,
-        Monthly_Installs,
-        Previous_Month_Installs,
-        Monthly_Installs - Previous_Month_Installs
-            AS Install_Difference,
-        ROUND(100.0 * (
-            Monthly_Installs - Previous_Month_Installs
-        ) / NULLIF(Previous_Month_Installs, 0), 2)
-            AS Install_Change_Percent
-    FROM Previous_Month_Installs
-)
-
-SELECT
-    Year,
-    Month,
-    Monthly_Installs,
-    Previous_Month_Installs,
-    Install_Difference,
-    Install_Change_Percent,
-    CASE
-        WHEN Previous_Month_Installs IS NULL
-            THEN 'BASELINE'
-        WHEN Previous_Month_Installs = 0
-            THEN 'NO COMPARABLE BASELINE'
-        WHEN Install_Difference > 0
-            THEN 'GROWTH'
-        WHEN Install_Difference < 0
-            THEN 'CONTRACTION'
-        ELSE 'NO CHANGE'
-    END AS Install_Change_Category
-FROM Installation_Change
-ORDER BY
-    Year ASC,
-    Month ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Identifies months when installation volume increased,
-decreased or remained unchanged versus the previous month.
-
-GROWTH:       Current installs exceed previous installs.
-CONTRACTION:  Current installs are lower.
-NO CHANGE:    Installation totals are equal.
-
-IMPORTANT:
-January is BASELINE because the previous month
-falls outside the selected reporting period.
-
-A zero previous-month total is classified separately
-because percentage growth cannot be calculated
-using a zero denominator.
-
-Installation growth does not necessarily imply
-higher advertising efficiency or profitability.
-*/
-
-
-
-
--- 6.9 — LAG / LEAD / Period Comparisons
--- 6.9.5 — Handle First-Month and Last-Month NULL Values Appropriately
--- Business question (full): For Midnight Arcade's 2026 marketing performance, combine all marketing observation records belonging to the same calendar month and calculate total installations separately for each of the 12 months, across all marketing campaigns, platforms, cities and customer segments. Use each marketing record's Date_ID to retrieve its corresponding calendar year and month from the date dimension, producing one summary row per calendar month. Next, arrange these monthly installation totals chronologically from January through December and retrieve both the immediately preceding month's installations using LAG() and the immediately following month's installations using LEAD(). Preserve the original NULL values when a preceding or following month does not exist within the 2026 reporting period, rather than incorrectly replacing missing comparisons with zero installations. For each month, create a previous-month comparison status showing NO PREVIOUS MONTH when the preceding value is NULL and AVAILABLE otherwise, and a next-month comparison status showing NO NEXT MONTH when the following value is NULL and AVAILABLE otherwise. Display the calendar year, month number, monthly installations, previous-month installations, previous-month status, next-month installations and next-month status, ordered chronologically from January through December.
--- Business question (short): How can Midnight Arcade identify
--- and clearly label missing previous-month and next-month
--- comparisons without changing the underlying installation values?
--- Task: Preserve missing comparisons and label their availability.
--- (Show when there is no earlier or later month to compare.)
-
-;WITH Monthly_Installs AS (
-    SELECT
-        D.Year,
-        D.Month,
-        SUM(F.Installs) AS Monthly_Installs
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Date_Staging AS D
-        ON F.Date_ID = D.Date_ID
-    WHERE D.Year = 2026
-    GROUP BY
-        D.Year,
-        D.Month
-),
-
-Adjacent_Month_Installs AS (
-    SELECT
-        Year,
-        Month,
-        Monthly_Installs,
-        LAG(Monthly_Installs) OVER(
-            ORDER BY Year ASC, Month ASC
-        ) AS Previous_Month_Installs,
-        LEAD(Monthly_Installs) OVER(
-            ORDER BY Year ASC, Month ASC
-        ) AS Next_Month_Installs
-    FROM Monthly_Installs
-)
-
-SELECT
-    Year,
-    Month,
-    Monthly_Installs,
-    Previous_Month_Installs,
-    CASE
-        WHEN Previous_Month_Installs IS NULL
-            THEN 'NO PREVIOUS MONTH'
-        ELSE 'AVAILABLE'
-    END AS Previous_Month_Status,
-    Next_Month_Installs,
-    CASE
-        WHEN Next_Month_Installs IS NULL
-            THEN 'NO NEXT MONTH'
-        ELSE 'AVAILABLE'
-    END AS Next_Month_Status
-FROM Adjacent_Month_Installs
-ORDER BY
-    Year ASC,
-    Month ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Shows the availability of previous-month and
-next-month installation comparisons.
-
-January has no previous month within the report.
-December has no next month within the report.
-
-All other months have both comparisons available.
-
-IMPORTANT:
-NULL means the comparison period is unavailable.
-It does not mean zero installations occurred.
-
-The original numeric NULL values are preserved,
-while separate CASE expressions add readable labels.
-
-This assumes all 12 months exist in the monthly
-summary, as verified in earlier sublistings.
-*/
-
-
--- 6.10 — Multiple CTEs / Top Three per Platform
--- 6.10.1 — Aggregate Installs by Campaign and Platform
--- Business question (full): For Midnight Arcade's 2026
--- marketing performance, examine all marketing observation
--- records and calculate the total number of installations
--- generated separately by each marketing campaign on each
--- mobile platform. Use each observation's Campaign_ID to
--- retrieve its campaign identifier and campaign name from
--- the campaign dimension, and use its Platform_ID to
--- retrieve the corresponding platform name from the
--- platform dimension. Combine all installation records
--- belonging to the same unique campaign-platform
--- combination into one summary row, ensuring that a
--- campaign operating on both Android and iOS receives
--- a separate installation total for each platform.
--- Include campaigns with zero installations, and do not
--- combine Android and iOS installation totals into a
--- single campaign total. Display the campaign identifier,
--- campaign name, platform name and total installations,
--- ordered alphabetically by platform and then from highest
--- to lowest installations within each platform, using
--- campaign identifier as a consistent tie-breaker. This
--- aggregated dataset will form the foundation for ranking
--- and selecting the top three campaigns independently
--- on Android and iOS.
--- Business question (short): How many installations did
--- each Midnight Arcade campaign generate separately
--- on Android and iOS?
--- Task: Aggregate installation totals by campaign and platform.
--- (Give each campaign a separate Android and iOS total.)
-
-SELECT
-    C.Campaign_ID,
-    C.Campaign_Name,
-    P.Platform_Name,
-    SUM(F.Installs) AS Total_Installs
-FROM Fact_Marketing_Staging AS F
-INNER JOIN Dim_Campaign_Staging AS C
-    ON F.Campaign_ID = C.Campaign_ID
-INNER JOIN Dim_Platform_Staging AS P
-    ON F.Platform_ID = P.Platform_ID
-GROUP BY
-    C.Campaign_ID,
-    C.Campaign_Name,
-    P.Platform_Name
-ORDER BY
-    P.Platform_Name ASC,
-    Total_Installs DESC,
-    C.Campaign_ID ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Shows how many installs each marketing campaign
-generated separately on Android and iOS.
-
-Each campaign-platform combination has one row.
-
-IMPORTANT:
-A campaign with zero installs remains included
-if it has matching marketing observation records.
-
-A campaign with no records on a platform does
-not receive an artificial zero-install row.
-
-This aggregation prepares the data for
-platform-specific rankings in 6.10.2.
-*/
-
-
--- 6.10 — Multiple CTEs / Top Three per Platform
--- 6.10.2 — Apply ROW_NUMBER() Partitioned by Platform
--- Business question (full): For Midnight Arcade's 2026 marketing
--- performance, combine all marketing observation records belonging
--- to each unique campaign-platform combination and calculate the
--- total installations generated by each campaign separately on
--- Android and iOS. Use each marketing record's Campaign_ID to
--- retrieve the campaign identifier and name from the campaign
--- dimension, and its Platform_ID to retrieve the platform name
--- from the platform dimension. Produce one summary row per
--- campaign-platform combination, including campaigns with zero
--- installations where marketing records exist. Next, divide
--- these aggregated campaign results into separate Android and
--- iOS ranking groups using the platform name. Within each
--- platform independently, assign a unique sequential ranking
--- number to every campaign, starting with rank 1 for the
--- campaign generating the highest installations and continuing
--- to the lowest. If two campaigns on the same platform have
--- identical installation totals, assign the lower ranking
--- number to the campaign with the smaller Campaign_ID. Restart
--- the ranking at 1 for each platform without combining Android
--- and iOS rankings. Display the campaign identifier, campaign
--- name, platform, total installations and platform-specific
--- ranking number for every campaign-platform combination,
--- ordered alphabetically by platform and then by ranking
--- number. Retain all ranked campaigns without filtering to
--- the top three yet.
--- Business question (short): How can Midnight Arcade assign
--- unique installation rankings to campaigns separately
--- on Android and iOS?
--- Task: Rank every campaign independently on each platform.
--- (Give Android and iOS their own ranking lists.)
-
-;WITH Campaign_Platform_Installs AS (
-    SELECT
-        C.Campaign_ID,
-        C.Campaign_Name,
-        P.Platform_Name,
-        SUM(F.Installs) AS Total_Installs
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Campaign_Staging AS C
-        ON F.Campaign_ID = C.Campaign_ID
-    INNER JOIN Dim_Platform_Staging AS P
-        ON F.Platform_ID = P.Platform_ID
-    GROUP BY
-        C.Campaign_ID,
-        C.Campaign_Name,
-        P.Platform_Name
-),
-
-Platform_Campaign_Ranking AS (
-    SELECT
-        Campaign_ID,
-        Campaign_Name,
-        Platform_Name,
-        Total_Installs,
-        ROW_NUMBER() OVER(
-            PARTITION BY Platform_Name
-            ORDER BY Total_Installs DESC, Campaign_ID ASC
-        ) AS Platform_Campaign_Rank
-    FROM Campaign_Platform_Installs
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Platform_Name,
-    Total_Installs,
-    Platform_Campaign_Rank
-FROM Platform_Campaign_Ranking
-ORDER BY
-    Platform_Name ASC,
-    Platform_Campaign_Rank ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Shows each campaign's installation ranking within
-its own mobile platform.
-
-Android and iOS maintain separate ranking lists,
-each starting with rank 1.
-
-IMPORTANT:
-PARTITION BY Platform_Name restarts the rankings
-for each platform without removing campaign rows.
-
-ROW_NUMBER() produces unique ranking numbers.
-Campaign_ID resolves ties deterministically.
-
-All 29 campaign-platform combinations remain
-in the output, including zero-install campaigns.
-
-The top-three filter will be applied in 6.10.3.
-*/
-
-
-
--- 6.10 — Multiple CTEs / Top Three per Platform
--- 6.10.3 — Final SELECT: Return Ranks 1–3
--- Business question (full): For Midnight Arcade's 2026
--- marketing performance, combine all marketing observation
--- records belonging to each unique campaign-platform
--- combination and calculate total installations generated
--- by each campaign separately on Android and iOS. Use each
--- observation's Campaign_ID to retrieve the campaign
--- identifier and name from the campaign dimension, and its
--- Platform_ID to retrieve the platform name from the platform
--- dimension. Produce one summary row per campaign-platform
--- combination, keeping Android and iOS installation totals
--- separate. Next, divide these campaign-level results into
--- separate Android and iOS ranking groups and assign a unique
--- sequential ranking number to every campaign within its own
--- platform, starting with 1 for the highest installation
--- total. Resolve tied installation totals by assigning the
--- lower ranking number to the campaign with the smaller
--- Campaign_ID. Finally, select only campaigns ranked 1, 2
--- or 3 within each platform, excluding all campaigns ranked
--- 4 or lower. Display the campaign identifier, campaign name,
--- platform name, total installations and platform-specific
--- ranking number, ordered alphabetically by platform and
--- then from rank 1 to rank 3. Return exactly three campaigns
--- per platform, producing six rows in total.
--- Business question (short): Which three campaigns generated
--- the most installations on Android and which three generated
--- the most on iOS?
--- Task: Return the top three campaigns within each platform.
--- (Keep only ranking numbers 1, 2 and 3 for Android and iOS.)
-
-;WITH Campaign_Platform_Installs AS (
-    SELECT
-        C.Campaign_ID,
-        C.Campaign_Name,
-        P.Platform_Name,
-        SUM(F.Installs) AS Total_Installs
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Campaign_Staging AS C
-        ON F.Campaign_ID = C.Campaign_ID
-    INNER JOIN Dim_Platform_Staging AS P
-        ON F.Platform_ID = P.Platform_ID
-    GROUP BY
-        C.Campaign_ID,
-        C.Campaign_Name,
-        P.Platform_Name
-),
-
-Platform_Campaign_Ranking AS (
-    SELECT
-        Campaign_ID,
-        Campaign_Name,
-        Platform_Name,
-        Total_Installs,
-        ROW_NUMBER() OVER(
-            PARTITION BY Platform_Name
-            ORDER BY Total_Installs DESC, Campaign_ID ASC
-        ) AS Platform_Campaign_Rank
-    FROM Campaign_Platform_Installs
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Platform_Name,
-    Total_Installs,
-    Platform_Campaign_Rank
-FROM Platform_Campaign_Ranking
-WHERE Platform_Campaign_Rank BETWEEN 1 AND 3
-ORDER BY
-    Platform_Name ASC,
-    Platform_Campaign_Rank ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Identifies the three highest-installation campaigns
-on Android and the three highest on iOS.
-
-Each platform has its own independent rankings.
-
-IMPORTANT:
-ROW_NUMBER() assigns unique ranks and uses Campaign_ID
-to break ties consistently.
-
-The top-three filter is applied AFTER the window
-ranking has been calculated in the second CTE.
-
-Ranking by installs identifies installation leaders,
-not necessarily the most cost-efficient campaigns.
-*/
-
-
-
-
-
-
--- 6.10 — Multiple CTEs / Top Three per Platform
--- 6.10.4 — Verify Rankings and Define Tie-Breaking Rules
--- Business question (full): For Midnight Arcade's 2026 marketing
--- performance, combine all marketing observation records belonging
--- to each unique campaign-platform combination and calculate the
--- total installations generated separately by each campaign on
--- Android and iOS. Retrieve each campaign's identifier and name
--- from the campaign dimension and its platform name from the
--- platform dimension, producing one summary row per campaign-platform
--- combination. Next, rank campaigns independently within each
--- platform from highest to lowest installations using ROW_NUMBER(),
--- assigning the lower ranking number to the smaller Campaign_ID
--- whenever installation totals are identical. Also calculate a
--- separate RANK() based only on total installations to identify
--- campaigns that share the same installation performance ranking.
--- Retrieve the installation total of the next-ranked campaign
--- within each platform using LEAD(), so the business can detect
--- whether the third-ranked campaign is tied with the fourth-ranked
--- campaign at the Top Three selection boundary. Finally, display
--- only the top three campaigns on each platform, showing their
--- identifier, name, platform, total installations, unique ranking
--- number, shared installation ranking, next-ranked campaign's
--- installations and a status indicating whether a tie exists
--- at the third-place cutoff. Order the results by platform and
--- unique ranking number, returning exactly six campaign-platform
--- rows.
--- Business question (short): Are Midnight Arcade's Top Three
--- platform rankings consistent, and would tied installations
--- affect which campaigns enter the Top Three?
--- Task: Verify platform rankings and detect third-place ties.
--- (Check whether any campaign shares the third-place total.)
-
-;WITH Campaign_Platform_Installs AS (
-    SELECT
-        C.Campaign_ID,
-        C.Campaign_Name,
-        P.Platform_Name,
-        SUM(F.Installs) AS Total_Installs
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Campaign_Staging AS C
-        ON F.Campaign_ID = C.Campaign_ID
-    INNER JOIN Dim_Platform_Staging AS P
-        ON F.Platform_ID = P.Platform_ID
-    GROUP BY
-        C.Campaign_ID,
-        C.Campaign_Name,
-        P.Platform_Name
-),
-
-Platform_Ranking_Verification AS (
-    SELECT
-        Campaign_ID,
-        Campaign_Name,
-        Platform_Name,
-        Total_Installs,
-
-        ROW_NUMBER() OVER(
-            PARTITION BY Platform_Name
-            ORDER BY Total_Installs DESC, Campaign_ID ASC
-        ) AS Platform_Campaign_Rank,
-
-        RANK() OVER(
-            PARTITION BY Platform_Name
-            ORDER BY Total_Installs DESC
-        ) AS Shared_Install_Rank,
-
-        LEAD(Total_Installs) OVER(
-            PARTITION BY Platform_Name
-            ORDER BY Total_Installs DESC, Campaign_ID ASC
-        ) AS Next_Campaign_Installs
-
-    FROM Campaign_Platform_Installs
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Platform_Name,
-    Total_Installs,
-    Platform_Campaign_Rank,
-    Shared_Install_Rank,
-    Next_Campaign_Installs,
-    CASE
-        WHEN Platform_Campaign_Rank = 3
-             AND Total_Installs = Next_Campaign_Installs
-            THEN 'TIE AT CUTOFF'
-        WHEN Platform_Campaign_Rank = 3
-            THEN 'NO TIE AT CUTOFF'
-        ELSE 'NOT CUTOFF POSITION'
-    END AS Top_Three_Tie_Status
-FROM Platform_Ranking_Verification
-WHERE Platform_Campaign_Rank BETWEEN 1 AND 3
-ORDER BY
-    Platform_Name ASC,
-    Platform_Campaign_Rank ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Verifies the Top Three installation rankings for
-Android and iOS and checks whether the third-place
-campaign ties with the fourth-place campaign.
-
-ROW_NUMBER(): Assigns unique deterministic positions.
-
-RANK(): Reveals shared installation rankings.
-
-LEAD(): Retrieves the next-ranked campaign's installs.
-
-IMPORTANT:
-Campaign_ID breaks installation ties consistently,
-but it does not make a tied campaign perform better.
-
-When a tie occurs at third place, ROW_NUMBER() still
-selects exactly three campaigns per platform.
-
-The tie status highlights when the excluded fourth
-campaign has the same installation total as third place.
-*/
-
-
-
-
--- 6.10 — Multiple CTEs / Top Three per Platform
--- 6.10.5 — Compare the Strongest Campaigns Across Android and iOS
--- Business question (full): For Midnight Arcade's 2026 marketing performance, combine all marketing observation records belonging to each unique campaign-platform combination and calculate total installations generated by each marketing campaign separately on Android and iOS. Retrieve each campaign's identifier and name from the campaign dimension and its platform name from the platform dimension, producing one summary row per campaign-platform combination. Next, rank campaigns independently within Android and iOS by their total installations from highest to lowest, assigning unique sequential ranking numbers using ROW_NUMBER() and resolving tied installation totals with the smaller Campaign_ID. Using these rankings, identify every campaign that achieved a Top Three ranking on at least one of the two platforms. For each qualifying campaign, place its Android installations and Android ranking beside its iOS installations and iOS ranking in a single summary row, including the campaign's combined installations across both platforms. Retain the actual installation totals and rankings on both platforms even when a campaign ranks outside the Top Three on one platform. Use NULL where a campaign has no observations on a platform rather than inventing zero installations. Display the campaign identifier, campaign name, Android installations, Android ranking, iOS installations, iOS ranking and combined installations, ordered from highest to lowest combined installations, using campaign identifier to break ties.
--- Business question (short): Which campaigns reached the Top
--- Three on Android or iOS, and how do their installations
--- and rankings compare across both platforms?
--- Task: Compare leading campaigns between Android and iOS.
--- (Put each leading campaign's two platform results side by side.)
-
-;WITH Campaign_Platform_Installs AS (
-    SELECT
-        C.Campaign_ID,
-        C.Campaign_Name,
-        P.Platform_Name,
-        SUM(F.Installs) AS Total_Installs
-    FROM Fact_Marketing_Staging AS F
-    INNER JOIN Dim_Campaign_Staging AS C
-        ON F.Campaign_ID = C.Campaign_ID
-    INNER JOIN Dim_Platform_Staging AS P
-        ON F.Platform_ID = P.Platform_ID
-    GROUP BY
-        C.Campaign_ID,
-        C.Campaign_Name,
-        P.Platform_Name
-),
-
-Platform_Campaign_Ranking AS (
-    SELECT
-        Campaign_ID,
-        Campaign_Name,
-        Platform_Name,
-        Total_Installs,
-        ROW_NUMBER() OVER(
-            PARTITION BY Platform_Name
-            ORDER BY Total_Installs DESC, Campaign_ID ASC
-        ) AS Platform_Campaign_Rank
-    FROM Campaign_Platform_Installs
-),
-
-Cross_Platform_Comparison AS (
-    SELECT
-        Campaign_ID,
-        Campaign_Name,
-        MAX(CASE WHEN Platform_Name = 'Android'
-            THEN Total_Installs END) AS Android_Installs,
-        MAX(CASE WHEN Platform_Name = 'Android'
-            THEN Platform_Campaign_Rank END) AS Android_Rank,
-        MAX(CASE WHEN Platform_Name = 'iOS'
-            THEN Total_Installs END) AS iOS_Installs,
-        MAX(CASE WHEN Platform_Name = 'iOS'
-            THEN Platform_Campaign_Rank END) AS iOS_Rank,
-        SUM(Total_Installs) AS Combined_Installs
-    FROM Platform_Campaign_Ranking
-    GROUP BY
-        Campaign_ID,
-        Campaign_Name
-)
-
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Android_Installs,
-    Android_Rank,
-    iOS_Installs,
-    iOS_Rank,
-    Combined_Installs
-FROM Cross_Platform_Comparison
-WHERE Android_Rank BETWEEN 1 AND 3
-   OR iOS_Rank BETWEEN 1 AND 3
-ORDER BY
-    Combined_Installs DESC,
-    Campaign_ID ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Identifies campaigns ranking in the Top Three
-on at least one mobile platform.
-
-Compares their Android and iOS installation
-totals and rankings side by side.
-
-A campaign may rank highly on one platform
-while occupying a lower position on another.
-
-IMPORTANT:
-The Top Three qualification applies to either
-platform, not necessarily both platforms.
-
-Actual platform rankings are preserved even
-when they exceed rank 3.
-
-NULL indicates no campaign-platform observation
-exists. It must not be confused with zero installs.
-
-Combined_Installs includes both platforms,
-including any platform where the rank exceeds 3.
-*/
-
-
-
-
-
-
-
-
--- 7.1 — Final Data Quality Certification
--- 7.1.1 — Verify Final Table Row Counts
--- Business question (full): Before Midnight Arcade's marketing analytics data is approved for final reporting and delivery, verify that all six cleaned staging tables in the sweeps_db2 database contain their expected numbers of records. For each staging table, retrieve its actual row count using COUNT(*) and compare it against the previously established expected row count. Calculate the numerical difference between actual and expected records for each table, and classify the result as PASS when the counts match exactly or FAIL when they differ. Display one validation row per staging table, showing the table name, expected row count, actual row count, numerical difference and validation status, so the business can confirm that all required marketing data remains intact before final publication.
--- Business question (short): Do all six cleaned staging
--- tables contain the expected number of records?
--- Task: Certify final row counts across all staging tables.
--- (Check that every table still has the right number of rows.)
-
-USE sweeps_db2;
-GO
-
-;WITH Expected_Row_Counts AS (
-    SELECT 'Fact_Marketing_Staging' AS Table_Name,
-           10000 AS Expected_Rows
-    UNION ALL
-    SELECT 'Dim_Date_Staging', 365
-    UNION ALL
-    SELECT 'Dim_Campaign_Staging', 15
-    UNION ALL
-    SELECT 'Dim_Geography_Staging', 5
-    UNION ALL
-    SELECT 'Dim_Platform_Staging', 2
-    UNION ALL
-    SELECT 'Dim_CustomerSegment_Staging', 61
-),
-
-Actual_Row_Counts AS (
-    SELECT 'Fact_Marketing_Staging' AS Table_Name,
-           COUNT(*) AS Actual_Rows
-    FROM dbo.Fact_Marketing_Staging
-
-    UNION ALL
-    SELECT 'Dim_Date_Staging', COUNT(*)
-    FROM dbo.Dim_Date_Staging
-
-    UNION ALL
-    SELECT 'Dim_Campaign_Staging', COUNT(*)
-    FROM dbo.Dim_Campaign_Staging
-
-    UNION ALL
-    SELECT 'Dim_Geography_Staging', COUNT(*)
-    FROM dbo.Dim_Geography_Staging
-
-    UNION ALL
-    SELECT 'Dim_Platform_Staging', COUNT(*)
-    FROM dbo.Dim_Platform_Staging
-
-    UNION ALL
-    SELECT 'Dim_CustomerSegment_Staging', COUNT(*)
-    FROM dbo.Dim_CustomerSegment_Staging
-),
-
-Row_Count_Validation AS (
-    SELECT
-        E.Table_Name,
-        E.Expected_Rows,
-        A.Actual_Rows,
-        A.Actual_Rows - E.Expected_Rows AS Difference,
-        CASE
-            WHEN A.Actual_Rows = E.Expected_Rows
-                THEN 'PASS'
-            ELSE 'FAIL'
-        END AS Validation_Status
-    FROM Expected_Row_Counts AS E
-    INNER JOIN Actual_Row_Counts AS A
-        ON E.Table_Name = A.Table_Name
-)
-
-SELECT
-    Table_Name,
-    Expected_Rows,
-    Actual_Rows,
-    Difference,
-    Validation_Status
-FROM Row_Count_Validation
-ORDER BY Table_Name ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Confirms whether all six cleaned staging tables
-retain their expected number of records.
-
-PASS = Actual row count matches expected count.
-FAIL = Actual row count differs from expected count.
-
-IMPORTANT:
-All six tables must pass before certification.
-
-Row count validation alone does not prove that
-the underlying data values are correct.
-
-The CustomerSegment expected count is 61 based
-on the earlier staging-table validation baseline.
-*/
-
-
-
--- 7.1 — Final Data Quality Certification
--- 7.1.2 — Verify Marketing Observation ID Uniqueness
--- Business question (full): Before Midnight Arcade's cleaned
--- marketing data is approved for final reporting, verify that
--- every record in the Fact_Marketing_Staging table has a valid
--- and unique Marketing_Performance_ID. Examine all 10,000
--- marketing observations and calculate the total number of
--- records, the number of records with a NULL marketing
--- performance identifier, and the number of distinct non-NULL
--- marketing performance identifiers. Determine whether any
--- identifier appears more than once by grouping records by
--- Marketing_Performance_ID, counting the occurrences of each
--- identifier and identifying any repeated values. Produce one
--- consolidated validation row showing the total records,
--- distinct identifiers, NULL identifiers, repeated identifier
--- values and validation status. Classify the result as PASS
--- only when every record has a non-NULL identifier and no
--- identifier is repeated; otherwise classify it as FAIL,
--- so the business can confirm that every marketing observation
--- is uniquely identifiable before reporting.
--- Business question (short): Does every marketing observation
--- have a unique, non-NULL Marketing_Performance_ID?
--- Task: Verify marketing observation identifier uniqueness.
--- (Make sure every marketing record has its own ID.)
-
-USE sweeps_db2;
-GO
-
-;WITH Identifier_Summary AS (
-    SELECT
-        COUNT(*) AS Total_Records,
-        COUNT(DISTINCT Marketing_Performance_ID)
-            AS Distinct_Identifiers,
-        SUM(CASE
-            WHEN Marketing_Performance_ID IS NULL
-            THEN 1 ELSE 0
-        END) AS Null_Identifiers
-    FROM dbo.Fact_Marketing_Staging
-),
-
-Duplicate_Identifiers AS (
-    SELECT
-        Marketing_Performance_ID,
-        COUNT(*) AS ID_Occurrences
-    FROM dbo.Fact_Marketing_Staging
-    WHERE Marketing_Performance_ID IS NOT NULL
-    GROUP BY Marketing_Performance_ID
-    HAVING COUNT(*) > 1
-),
-
-Duplicate_Summary AS (
-    SELECT
-        COUNT(*) AS Repeated_Identifier_Values
-    FROM Duplicate_Identifiers
-)
-
-SELECT
-    I.Total_Records,
-    I.Distinct_Identifiers,
-    I.Null_Identifiers,
-    D.Repeated_Identifier_Values,
-    CASE
-        WHEN I.Null_Identifiers = 0
-         AND D.Repeated_Identifier_Values = 0
-            THEN 'PASS'
-        ELSE 'FAIL'
-    END AS Validation_Status
-FROM Identifier_Summary AS I
-CROSS JOIN Duplicate_Summary AS D;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Confirms whether every marketing observation
-has its own non-NULL unique identifier.
-
-PASS: Every ID exists and is unique.
-FAIL: At least one ID is missing or repeated.
-
-IMPORTANT:
-COUNT(DISTINCT ...) ignores NULL values.
-
-HAVING COUNT(*) > 1 identifies IDs that appear
-more than once in the fact table.
-
-This validation does not modify any records.
-*/
-
-
--- 7.1 — Final Data Quality Certification
--- 7.1.3 — Verify Foreign Key Referential Integrity
--- Business question (full): Before Midnight Arcade's 2026
--- marketing dataset is approved for final reporting, examine
--- all 10,000 records in Fact_Marketing_Staging and verify that
--- every foreign key correctly references an existing record
--- in its corresponding cleaned dimension table. Separately
--- check Campaign_ID, Date_ID, Country_ID, Platform_ID and
--- CustomerSegment_ID against their respective dimension tables.
--- For each foreign key, identify marketing observations whose
--- reference is either NULL or does not match any identifier
--- in the corresponding dimension table, and count the number
--- of invalid references. Produce one validation row per foreign
--- key, showing the foreign key name, corresponding dimension
--- table, number of invalid references and validation status.
--- Classify a foreign key as PASS when it has zero invalid
--- references and FAIL otherwise, so the business can establish
--- that marketing observations will not lose their dimensional
--- relationships during reporting.
--- Business question (short): Do all five foreign keys in
--- Midnight Arcade's marketing fact table correctly reference
--- their dimension tables?
--- Task: Verify all five fact-to-dimension relationships.
--- (Make sure every marketing record points to a valid dimension.)
-
-USE sweeps_db2;
-GO
-
-;WITH Foreign_Key_Checks AS (
-    SELECT
-        'Campaign_ID' AS Foreign_Key,
-        'Dim_Campaign_Staging' AS Dimension_Table,
-        COUNT(*) AS Invalid_References
-    FROM dbo.Fact_Marketing_Staging AS F
-    LEFT JOIN dbo.Dim_Campaign_Staging AS D
-        ON F.Campaign_ID = D.Campaign_ID
-    WHERE D.Campaign_ID IS NULL
-
-    UNION ALL
-
-    SELECT
-        'Date_ID',
-        'Dim_Date_Staging',
-        COUNT(*)
-    FROM dbo.Fact_Marketing_Staging AS F
-    LEFT JOIN dbo.Dim_Date_Staging AS D
-        ON F.Date_ID = D.Date_ID
-    WHERE D.Date_ID IS NULL
-
-    UNION ALL
-
-    SELECT
-        'Country_ID',
-        'Dim_Geography_Staging',
-        COUNT(*)
-    FROM dbo.Fact_Marketing_Staging AS F
-    LEFT JOIN dbo.Dim_Geography_Staging AS D
-        ON F.Country_ID = D.Country_ID
-    WHERE D.Country_ID IS NULL
-
-    UNION ALL
-
-    SELECT
-        'Platform_ID',
-        'Dim_Platform_Staging',
-        COUNT(*)
-    FROM dbo.Fact_Marketing_Staging AS F
-    LEFT JOIN dbo.Dim_Platform_Staging AS D
-        ON F.Platform_ID = D.Platform_ID
-    WHERE D.Platform_ID IS NULL
-
-    UNION ALL
-
-    SELECT
-        'CustomerSegment_ID',
-        'Dim_CustomerSegment_Staging',
-        COUNT(*)
-    FROM dbo.Fact_Marketing_Staging AS F
-    LEFT JOIN dbo.Dim_CustomerSegment_Staging AS D
-        ON F.CustomerSegment_ID = D.CustomerSegment_ID
-    WHERE D.CustomerSegment_ID IS NULL
-)
-
-SELECT
-    Foreign_Key,
-    Dimension_Table,
-    Invalid_References,
-    CASE
-        WHEN Invalid_References = 0 THEN 'PASS'
-        ELSE 'FAIL'
-    END AS Validation_Status
-FROM Foreign_Key_Checks
-ORDER BY Foreign_Key ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Checks that every marketing observation references
-valid records in all five dimension tables.
-
-PASS = Zero unmatched or NULL foreign key references.
-FAIL = One or more invalid foreign key references.
-
-IMPORTANT:
-LEFT JOIN preserves fact records when a matching
-dimension record cannot be found.
-
-WHERE D.ID IS NULL identifies these unmatched records,
-including NULL foreign keys.
-
-This verifies the existence of matching dimension keys.
-Dimension key uniqueness is a separate validation.
-*/
-
-
-USE sweeps_db2;
-GO
-
-SELECT
-    TABLE_NAME,
-    COLUMN_NAME
-FROM INFORMATION_SCHEMA.COLUMNS
-WHERE TABLE_NAME IN (
-    'Fact_Marketing_Staging',
-    'Dim_Geography_Staging'
-)
-AND (
-    COLUMN_NAME LIKE '%Geo%'
-    OR COLUMN_NAME LIKE '%City%'
-    OR COLUMN_NAME LIKE '%Location%'
-)
-ORDER BY TABLE_NAME, ORDINAL_POSITION;
-
-
-USE sweeps_db2;
-GO
-
-SELECT
-    TABLE_NAME,
-    COLUMN_NAME
-FROM INFORMATION_SCHEMA.COLUMNS
-WHERE TABLE_NAME IN (
-    'Fact_Marketing_Staging',
-    'Dim_Geography_Staging'
-)
-ORDER BY TABLE_NAME, ORDINAL_POSITION;
-
-
-
-
--- 7.1 — Final Data Quality Certification
--- 7.1.3 — Verify Foreign Key Referential Integrity
--- Business question (full): Before Midnight Arcade's 2026
--- marketing dataset is approved for final reporting, examine
--- all 10,000 records in Fact_Marketing_Staging and verify that
--- every foreign key correctly references an existing record
--- in its corresponding cleaned dimension table. Separately
--- check Campaign_ID, Date_ID, Country_ID, Platform_ID and
--- CustomerSegment_ID against their respective dimension tables.
--- For each foreign key, identify marketing observations whose
--- reference is either NULL or does not match any identifier
--- in the corresponding dimension table, and count the number
--- of invalid references. Produce one validation row per foreign
--- key, showing the foreign key name, corresponding dimension
--- table, number of invalid references and validation status.
--- Classify a foreign key as PASS when it has zero invalid
--- references and FAIL otherwise, so the business can establish
--- that marketing observations will not lose their dimensional
--- relationships during reporting.
--- Business question (short): Do all five foreign keys in
--- Midnight Arcade's fact table correctly reference
--- their dimension tables?
--- Task: Verify all five fact-to-dimension relationships.
--- (Check that every marketing record has valid dimension keys.)
-
-USE sweeps_db2;
-GO
-
-;WITH Foreign_Key_Checks AS (
-    SELECT
-        'Campaign_ID' AS Foreign_Key,
-        'Dim_Campaign_Staging' AS Dimension_Table,
-        COUNT(*) AS Invalid_References
-    FROM dbo.Fact_Marketing_Staging AS F
-    LEFT JOIN dbo.Dim_Campaign_Staging AS D
-        ON F.Campaign_ID = D.Campaign_ID
-    WHERE D.Campaign_ID IS NULL
-
-    UNION ALL
-
-    SELECT
-        'Date_ID',
-        'Dim_Date_Staging',
-        COUNT(*)
-    FROM dbo.Fact_Marketing_Staging AS F
-    LEFT JOIN dbo.Dim_Date_Staging AS D
-        ON F.Date_ID = D.Date_ID
-    WHERE D.Date_ID IS NULL
-
-    UNION ALL
-
-    SELECT
-        'Country_ID',
-        'Dim_Geography_Staging',
-        COUNT(*)
-    FROM dbo.Fact_Marketing_Staging AS F
-    LEFT JOIN dbo.Dim_Geography_Staging AS D
-        ON F.Country_ID = D.Country_ID
-    WHERE D.Country_ID IS NULL
-
-    UNION ALL
-
-    SELECT
-        'Platform_ID',
-        'Dim_Platform_Staging',
-        COUNT(*)
-    FROM dbo.Fact_Marketing_Staging AS F
-    LEFT JOIN dbo.Dim_Platform_Staging AS D
-        ON F.Platform_ID = D.Platform_ID
-    WHERE D.Platform_ID IS NULL
-
-    UNION ALL
-
-    SELECT
-        'CustomerSegment_ID',
-        'Dim_CustomerSegment_Staging',
-        COUNT(*)
-    FROM dbo.Fact_Marketing_Staging AS F
-    LEFT JOIN dbo.Dim_CustomerSegment_Staging AS D
-        ON F.CustomerSegment_ID = D.CustomerSegment_ID
-    WHERE D.CustomerSegment_ID IS NULL
-)
-
-SELECT
-    Foreign_Key,
-    Dimension_Table,
-    Invalid_References,
-    CASE
-        WHEN Invalid_References = 0 THEN 'PASS'
-        ELSE 'FAIL'
-    END AS Validation_Status
-FROM Foreign_Key_Checks
-ORDER BY Foreign_Key ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Checks whether every marketing observation references
-existing records in all five dimension tables.
-
-PASS = No missing or unmatched foreign key references.
-FAIL = At least one invalid foreign key reference.
-
-IMPORTANT:
-The geography relationship uses Country_ID,
-not Geography_ID, as verified against the schema.
-
-LEFT JOIN preserves unmatched fact records.
-WHERE D.ID IS NULL identifies invalid relationships.
-
-Dimension key uniqueness is checked separately.
-*/
-
-
-
--- 7.1 — Final Data Quality Certification
--- 7.1.4 — Verify Dimension Primary Key Uniqueness
--- Business question (full): Before Midnight Arcade's cleaned
--- marketing dataset is approved for final reporting, examine
--- all five dimension tables in the sweeps_db2 database and
--- verify that each dimension contains unique, non-NULL
--- identifier values. Separately examine Campaign_ID in
--- Dim_Campaign_Staging, Date_ID in Dim_Date_Staging,
--- Country_ID in Dim_Geography_Staging, Platform_ID in
--- Dim_Platform_Staging and CustomerSegment_ID in
--- Dim_CustomerSegment_Staging. For each dimension, calculate
--- the total number of records, the number of distinct non-NULL
--- identifiers and the number of NULL identifiers. Calculate
--- the difference between the total record count and distinct
--- identifier count to identify records that cannot be accounted
--- for by unique, non-NULL identifiers. Produce one validation
--- row per dimension table showing its name, key column, total
--- records, distinct identifiers, NULL identifiers, numerical
--- difference and validation status. Classify each dimension
--- as PASS only when its identifiers are all non-NULL and unique;
--- otherwise classify it as FAIL, ensuring that joining the
--- marketing fact table to these dimensions cannot multiply
--- fact records because of duplicate dimension identifiers.
--- Business question (short): Do all five cleaned dimension
--- tables contain unique, non-NULL identifiers suitable for
--- reliable fact-to-dimension joins?
--- Task: Verify uniqueness and completeness of dimension keys.
--- (Make sure every dimension record has its own unique ID.)
-
-USE sweeps_db2;
-GO
-
-;WITH Dimension_Key_Summary AS (
-    SELECT
-        'Dim_Campaign_Staging' AS Dimension_Table,
-        'Campaign_ID' AS Key_Column,
-        COUNT(*) AS Total_Records,
-        COUNT(DISTINCT Campaign_ID) AS Distinct_Identifiers,
-        COUNT(*) - COUNT(Campaign_ID) AS Null_Identifiers
-    FROM dbo.Dim_Campaign_Staging
-
-    UNION ALL
-
-    SELECT
-        'Dim_Date_Staging',
-        'Date_ID',
-        COUNT(*),
-        COUNT(DISTINCT Date_ID),
-        COUNT(*) - COUNT(Date_ID)
-    FROM dbo.Dim_Date_Staging
-
-    UNION ALL
-
-    SELECT
-        'Dim_Geography_Staging',
-        'Country_ID',
-        COUNT(*),
-        COUNT(DISTINCT Country_ID),
-        COUNT(*) - COUNT(Country_ID)
-    FROM dbo.Dim_Geography_Staging
-
-    UNION ALL
-
-    SELECT
-        'Dim_Platform_Staging',
-        'Platform_ID',
-        COUNT(*),
-        COUNT(DISTINCT Platform_ID),
-        COUNT(*) - COUNT(Platform_ID)
-    FROM dbo.Dim_Platform_Staging
-
-    UNION ALL
-
-    SELECT
-        'Dim_CustomerSegment_Staging',
-        'CustomerSegment_ID',
-        COUNT(*),
-        COUNT(DISTINCT CustomerSegment_ID),
-        COUNT(*) - COUNT(CustomerSegment_ID)
-    FROM dbo.Dim_CustomerSegment_Staging
-),
-
-Dimension_Key_Validation AS (
-    SELECT
-        Dimension_Table,
-        Key_Column,
-        Total_Records,
-        Distinct_Identifiers,
-        Null_Identifiers,
-        Total_Records - Distinct_Identifiers
-            AS Identifier_Difference,
-        CASE
-            WHEN Total_Records = Distinct_Identifiers
-             AND Null_Identifiers = 0
-                THEN 'PASS'
-            ELSE 'FAIL'
-        END AS Validation_Status
-    FROM Dimension_Key_Summary
-)
-
-SELECT
-    Dimension_Table,
-    Key_Column,
-    Total_Records,
-    Distinct_Identifiers,
-    Null_Identifiers,
-    Identifier_Difference,
-    Validation_Status
-FROM Dimension_Key_Validation
-ORDER BY Dimension_Table ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Checks whether each dimension table has one unique,
-non-NULL identifier for every record.
-
-PASS = All dimension identifiers are present and unique.
-FAIL = At least one identifier is NULL or repeated.
-
-IMPORTANT:
-COUNT(DISTINCT Key) excludes NULL values.
-
-Identifier_Difference counts records not represented
-by a distinct, non-NULL identifier. It can reflect
-both NULL identifiers and repeated identifiers.
-
-This validates key values but does not create
-database PRIMARY KEY constraints.
-
-Clean dimension keys are essential for preserving
-fact-table grain when dimensions are joined.
-*/
-
-
-
--- 7.1 — Final Data Quality Certification
--- 7.1.5 — Verify Final Numeric Metric Integrity
--- Business question (full): Before Midnight Arcade's cleaned
--- marketing dataset is approved for final reporting, examine
--- all 10,000 observations in Fact_Marketing_Staging and validate
--- the six core numerical marketing metrics: impressions, clicks,
--- installs, attributed registrations, waitlist signups and
--- advertising spend. For each metric separately, count the
--- total marketing records examined, identify how many records
--- contain NULL values, and count how many records contain
--- negative numerical values. Treat zero as a valid value
--- because a marketing observation may legitimately generate
--- no activity or incur no advertising expenditure. Produce
--- one validation row per metric, showing its name, records
--- examined, NULL value count, negative value count and
--- validation status. Classify a metric as PASS when no NULL
--- or negative values exist, and FAIL otherwise, so the
--- business can determine whether these six metrics are
--- sufficiently complete and nonnegative for final reporting.
--- Business question (short): Are Midnight Arcade's six core
--- marketing metrics free from NULL and negative values?
--- Task: Check numeric metrics for NULL and negative values.
--- (Make sure core marketing numbers are present and not negative.)
-
-USE sweeps_db2;
-GO
-
-;WITH Metric_Quality_Checks AS (
-    SELECT
-        'Impressions' AS Metric_Name,
-        COUNT(*) AS Records_Examined,
-        SUM(CASE WHEN Impressions IS NULL
-            THEN 1 ELSE 0 END) AS Null_Values,
-        SUM(CASE WHEN Impressions < 0
-            THEN 1 ELSE 0 END) AS Negative_Values
-    FROM dbo.Fact_Marketing_Staging
-
-    UNION ALL
-
-    SELECT
-        'Clicks',
-        COUNT(*),
-        SUM(CASE WHEN Clicks IS NULL THEN 1 ELSE 0 END),
-        SUM(CASE WHEN Clicks < 0 THEN 1 ELSE 0 END)
-    FROM dbo.Fact_Marketing_Staging
-
-    UNION ALL
-
-    SELECT
-        'Installs',
-        COUNT(*),
-        SUM(CASE WHEN Installs IS NULL THEN 1 ELSE 0 END),
-        SUM(CASE WHEN Installs < 0 THEN 1 ELSE 0 END)
-    FROM dbo.Fact_Marketing_Staging
-
-    UNION ALL
-
-    SELECT
-        'Attributed_Registrations',
-        COUNT(*),
-        SUM(CASE WHEN Attributed_Registrations IS NULL
-            THEN 1 ELSE 0 END),
-        SUM(CASE WHEN Attributed_Registrations < 0
-            THEN 1 ELSE 0 END)
-    FROM dbo.Fact_Marketing_Staging
-
-    UNION ALL
-
-    SELECT
-        'Waitlist_Signups',
-        COUNT(*),
-        SUM(CASE WHEN Waitlist_Signups IS NULL
-            THEN 1 ELSE 0 END),
-        SUM(CASE WHEN Waitlist_Signups < 0
-            THEN 1 ELSE 0 END)
-    FROM dbo.Fact_Marketing_Staging
-
-    UNION ALL
-
-    SELECT
-        'Ad_Spend',
-        COUNT(*),
-        SUM(CASE WHEN Ad_Spend IS NULL THEN 1 ELSE 0 END),
-        SUM(CASE WHEN Ad_Spend < 0 THEN 1 ELSE 0 END)
-    FROM dbo.Fact_Marketing_Staging
-)
-
-SELECT
-    Metric_Name,
-    Records_Examined,
-    Null_Values,
-    Negative_Values,
-    CASE
-        WHEN Null_Values = 0 AND Negative_Values = 0
-            THEN 'PASS'
-        ELSE 'FAIL'
-    END AS Validation_Status
-FROM Metric_Quality_Checks
-ORDER BY Metric_Name ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Checks the completeness and nonnegative values
-of six core marketing reporting metrics.
-
-PASS = No NULL or negative values.
-FAIL = At least one NULL or negative value.
-
-IMPORTANT:
-Zero is valid and does not cause failure.
-
-This check does not test conversion-funnel
-relationships or unusual statistical outliers.
-
-Any failure requires investigation before
-final data-quality certification.
-*/
-
--- 7.1 — Final Data Quality Certification
--- 7.1.6 — Final Business Logic Validation
--- Business question (full): Before Midnight Arcade's cleaned
--- 2026 marketing dataset is approved for final reporting,
--- examine all 10,000 marketing observations in
--- Fact_Marketing_Staging and verify that their conversion-funnel
--- metrics follow the expected business relationships. For each
--- observation, confirm that the number of clicks does not exceed
--- impressions, installations do not exceed clicks, and attributed
--- registrations do not exceed installations. Separately count
--- observations violating each of these three relationships.
--- Also count the number of observations where all three
--- relationships hold simultaneously, and the number containing
--- at least one violation, ensuring observations violating multiple
--- rules are counted only once in the overall failed-record total.
--- Produce one consolidated validation row displaying the total
--- records examined, violations of each funnel relationship,
--- records passing all rules, records failing at least one rule
--- and the final validation status. Classify the dataset as PASS
--- only when no observation violates any of the three
--- relationships; otherwise classify it as FAIL, so the business
--- can determine whether the marketing conversion funnel is
--- logically consistent before publishing its final reports.
--- Business question (short): Do all 10,000 marketing observations
--- follow the expected conversion sequence from impressions
--- to clicks to installs to attributed registrations?
--- Task: Validate the three conversion-funnel relationships.
--- (Each later funnel stage must not exceed the stage before it.)
-
-USE sweeps_db2;
-GO
-
-;WITH Funnel_Rule_Checks AS (
-    SELECT
-        Marketing_Performance_ID,
-        CASE
-            WHEN Clicks > Impressions THEN 1 ELSE 0
-        END AS Click_Impression_Violation,
-        CASE
-            WHEN Installs > Clicks THEN 1 ELSE 0
-        END AS Install_Click_Violation,
-        CASE
-            WHEN Attributed_Registrations > Installs THEN 1 ELSE 0
-        END AS Registration_Install_Violation
-    FROM dbo.Fact_Marketing_Staging
-),
-
-Funnel_Validation_Summary AS (
-    SELECT
-        COUNT(*) AS Total_Records,
-        SUM(Click_Impression_Violation)
-            AS Click_Impression_Violations,
-        SUM(Install_Click_Violation)
-            AS Install_Click_Violations,
-        SUM(Registration_Install_Violation)
-            AS Registration_Install_Violations,
-        SUM(CASE
-            WHEN Click_Impression_Violation = 0
-             AND Install_Click_Violation = 0
-             AND Registration_Install_Violation = 0
-            THEN 1 ELSE 0
-        END) AS Records_Passing_All_Rules,
-        SUM(CASE
-            WHEN Click_Impression_Violation = 1
-              OR Install_Click_Violation = 1
-              OR Registration_Install_Violation = 1
-            THEN 1 ELSE 0
-        END) AS Records_With_Violations
-    FROM Funnel_Rule_Checks
-)
-
-SELECT
-    Total_Records,
-    Click_Impression_Violations,
-    Install_Click_Violations,
-    Registration_Install_Violations,
-    Records_Passing_All_Rules,
-    Records_With_Violations,
-    CASE
-        WHEN Records_With_Violations = 0 THEN 'PASS'
-        ELSE 'FAIL'
-    END AS Validation_Status
-FROM Funnel_Validation_Summary;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Verifies that marketing observations follow the
-expected progression through the conversion funnel.
-
-Impressions >= Clicks >= Installs >= Registrations.
-
-A record that violates several relationships is
-counted only once in Records_With_Violations.
-
-IMPORTANT:
-All six core numerical metrics were checked for
-NULL and negative values in 7.1.5.
-
-These rules assume the metrics represent a nested
-conversion funnel within the same observation.
-
-If Midnight Arcade uses different attribution
-definitions, those assumptions require review.
-
-This query does not modify the underlying data.
-*/
-
-
-
--- 7.1 — Final Data Quality Certification
--- 7.1.7 — Final Data Quality Certification Summary
--- Business question (full): Before Midnight Arcade's cleaned
--- 2026 marketing dataset is approved for final reporting,
--- consolidate the results of the six data-quality validation
--- checks from sublistings 7.1.1 through 7.1.6, recalculated live. Include final table row counts, marketing
--- observation identifier uniqueness, foreign key referential
--- integrity, dimension identifier uniqueness, numerical metric
--- integrity and conversion-funnel business logic. For each
--- validation category, record the number of individual checks
--- performed, the number of checks that passed and the number
--- of checks that failed, using live results from the staging tables. Calculate a separate PASS or
--- FAIL status for each category. Next, calculate the total
--- number of checks performed, passed and failed across all
--- six categories, and assign an overall certification status
--- of CERTIFIED only when every individual check has passed;
--- otherwise assign NOT CERTIFIED. Display one summary row per
--- validation category, including its check counts, category
--- status, overall check totals and overall certification status,
--- ordered by the original validation sequence.
--- Business question (short): Did all six final data-quality
--- validation categories pass, allowing Midnight Arcade's
--- dataset to receive final quality certification?
--- Task: Run all 24 data-quality checks in one report.
--- (Turn our six validations into one final report.)
-
-USE sweeps_db2;
-GO
-
-;WITH Check_Results AS (
-    -- 1. Row counts (6 checks)
-    SELECT 1 AS Validation_Sequence, 'Table Row Counts' AS Validation_Category,
-           CASE WHEN COUNT(*) = 10000 THEN 0 ELSE 1 END AS Is_Failed
-    FROM dbo.Fact_Marketing_Staging
-    UNION ALL
-    SELECT 1, 'Table Row Counts',
-           CASE WHEN COUNT(*) = 15 THEN 0 ELSE 1 END
-    FROM dbo.Dim_Campaign_Staging
-    UNION ALL
-    SELECT 1, 'Table Row Counts',
-           CASE WHEN COUNT(*) = 365 THEN 0 ELSE 1 END
-    FROM dbo.Dim_Date_Staging
-    UNION ALL
-    SELECT 1, 'Table Row Counts',
-           CASE WHEN COUNT(*) = 5 THEN 0 ELSE 1 END
-    FROM dbo.Dim_Geography_Staging
-    UNION ALL
-    SELECT 1, 'Table Row Counts',
-           CASE WHEN COUNT(*) = 2 THEN 0 ELSE 1 END
-    FROM dbo.Dim_Platform_Staging
-    UNION ALL
-    SELECT 1, 'Table Row Counts',
-           CASE WHEN COUNT(*) = 61 THEN 0 ELSE 1 END
-    FROM dbo.Dim_CustomerSegment_Staging
-    UNION ALL
-    -- 2. Fact ID is unique and never NULL (1 check)
-    SELECT 2, 'Fact ID Uniqueness',
-           CASE WHEN COUNT(*) = COUNT(DISTINCT Marketing_Performance_ID) THEN 0 ELSE 1 END
-    FROM dbo.Fact_Marketing_Staging
-    UNION ALL
-    -- 3. Every fact ID exists in its dimension (5 checks)
-    SELECT 3, 'Foreign Key Integrity',
-           CASE WHEN COUNT(*) = 0 THEN 0 ELSE 1 END
-    FROM dbo.Fact_Marketing_Staging AS F
-    LEFT JOIN dbo.Dim_Campaign_Staging AS D ON F.Campaign_ID = D.Campaign_ID
-    WHERE D.Campaign_ID IS NULL
-    UNION ALL
-    SELECT 3, 'Foreign Key Integrity',
-           CASE WHEN COUNT(*) = 0 THEN 0 ELSE 1 END
-    FROM dbo.Fact_Marketing_Staging AS F
-    LEFT JOIN dbo.Dim_Date_Staging AS D ON F.Date_ID = D.Date_ID
-    WHERE D.Date_ID IS NULL
-    UNION ALL
-    SELECT 3, 'Foreign Key Integrity',
-           CASE WHEN COUNT(*) = 0 THEN 0 ELSE 1 END
-    FROM dbo.Fact_Marketing_Staging AS F
-    LEFT JOIN dbo.Dim_Geography_Staging AS D ON F.Country_ID = D.Country_ID
-    WHERE D.Country_ID IS NULL
-    UNION ALL
-    SELECT 3, 'Foreign Key Integrity',
-           CASE WHEN COUNT(*) = 0 THEN 0 ELSE 1 END
-    FROM dbo.Fact_Marketing_Staging AS F
-    LEFT JOIN dbo.Dim_Platform_Staging AS D ON F.Platform_ID = D.Platform_ID
-    WHERE D.Platform_ID IS NULL
-    UNION ALL
-    SELECT 3, 'Foreign Key Integrity',
-           CASE WHEN COUNT(*) = 0 THEN 0 ELSE 1 END
-    FROM dbo.Fact_Marketing_Staging AS F
-    LEFT JOIN dbo.Dim_CustomerSegment_Staging AS D ON F.CustomerSegment_ID = D.CustomerSegment_ID
-    WHERE D.CustomerSegment_ID IS NULL
-    UNION ALL
-    -- 4. Dimension IDs are unique and never NULL (5 checks)
-    SELECT 4, 'Dimension Key Uniqueness',
-           CASE WHEN COUNT(*) = COUNT(DISTINCT Campaign_ID) THEN 0 ELSE 1 END
-    FROM dbo.Dim_Campaign_Staging
-    UNION ALL
-    SELECT 4, 'Dimension Key Uniqueness',
-           CASE WHEN COUNT(*) = COUNT(DISTINCT Date_ID) THEN 0 ELSE 1 END
-    FROM dbo.Dim_Date_Staging
-    UNION ALL
-    SELECT 4, 'Dimension Key Uniqueness',
-           CASE WHEN COUNT(*) = COUNT(DISTINCT Country_ID) THEN 0 ELSE 1 END
-    FROM dbo.Dim_Geography_Staging
-    UNION ALL
-    SELECT 4, 'Dimension Key Uniqueness',
-           CASE WHEN COUNT(*) = COUNT(DISTINCT Platform_ID) THEN 0 ELSE 1 END
-    FROM dbo.Dim_Platform_Staging
-    UNION ALL
-    SELECT 4, 'Dimension Key Uniqueness',
-           CASE WHEN COUNT(*) = COUNT(DISTINCT CustomerSegment_ID) THEN 0 ELSE 1 END
-    FROM dbo.Dim_CustomerSegment_Staging
-    UNION ALL
-    -- 5. No NULL or negative numbers (6 checks)
-    SELECT 5, 'Numeric Metric Integrity',
-           CASE WHEN SUM(CASE WHEN Impressions IS NULL OR Impressions < 0 THEN 1 ELSE 0 END) = 0 THEN 0 ELSE 1 END
-    FROM dbo.Fact_Marketing_Staging
-    UNION ALL
-    SELECT 5, 'Numeric Metric Integrity',
-           CASE WHEN SUM(CASE WHEN Clicks IS NULL OR Clicks < 0 THEN 1 ELSE 0 END) = 0 THEN 0 ELSE 1 END
-    FROM dbo.Fact_Marketing_Staging
-    UNION ALL
-    SELECT 5, 'Numeric Metric Integrity',
-           CASE WHEN SUM(CASE WHEN Installs IS NULL OR Installs < 0 THEN 1 ELSE 0 END) = 0 THEN 0 ELSE 1 END
-    FROM dbo.Fact_Marketing_Staging
-    UNION ALL
-    SELECT 5, 'Numeric Metric Integrity',
-           CASE WHEN SUM(CASE WHEN Attributed_Registrations IS NULL OR Attributed_Registrations < 0 THEN 1 ELSE 0 END) = 0 THEN 0 ELSE 1 END
-    FROM dbo.Fact_Marketing_Staging
-    UNION ALL
-    SELECT 5, 'Numeric Metric Integrity',
-           CASE WHEN SUM(CASE WHEN Waitlist_Signups IS NULL OR Waitlist_Signups < 0 THEN 1 ELSE 0 END) = 0 THEN 0 ELSE 1 END
-    FROM dbo.Fact_Marketing_Staging
-    UNION ALL
-    SELECT 5, 'Numeric Metric Integrity',
-           CASE WHEN SUM(CASE WHEN Ad_Spend IS NULL OR Ad_Spend < 0 THEN 1 ELSE 0 END) = 0 THEN 0 ELSE 1 END
-    FROM dbo.Fact_Marketing_Staging
-    UNION ALL
-    -- 6. Impressions >= Clicks >= Installs >= Registrations (1 check)
-    SELECT 6, 'Business Logic',
-           CASE WHEN SUM(CASE WHEN Clicks > Impressions
-                               OR Installs > Clicks
-                               OR Attributed_Registrations > Installs
-                              THEN 1 ELSE 0 END) = 0 THEN 0 ELSE 1 END
-    FROM dbo.Fact_Marketing_Staging
-),
-
-Validation_Evidence AS (
-    SELECT
-        Validation_Sequence,
-        Validation_Category,
-        COUNT(*) AS Checks_Performed,
-        SUM(CASE WHEN Is_Failed = 0 THEN 1 ELSE 0 END) AS Checks_Passed,
-        SUM(Is_Failed) AS Checks_Failed
-    FROM Check_Results
-    GROUP BY
-        Validation_Sequence,
-        Validation_Category
-),
-
-Certification_Summary AS (
-    SELECT
-        Validation_Sequence,
-        Validation_Category,
-        Checks_Performed,
-        Checks_Passed,
-        Checks_Failed,
-        CASE
-            WHEN Checks_Failed = 0
-             AND Checks_Passed = Checks_Performed
-                THEN 'PASS'
-            ELSE 'FAIL'
-        END AS Category_Status,
-        SUM(Checks_Performed) OVER()
-            AS Total_Checks,
-        SUM(Checks_Passed) OVER()
-            AS Total_Passed,
-        SUM(Checks_Failed) OVER()
-            AS Total_Failed
-    FROM Validation_Evidence
-)
-
-SELECT
-    Validation_Category,
-    Checks_Performed,
-    Checks_Passed,
-    Checks_Failed,
-    Category_Status,
-    Total_Checks,
-    Total_Passed,
-    Total_Failed,
-    CASE
-        WHEN Total_Failed = 0
-         AND Total_Passed = Total_Checks
-            THEN 'CERTIFIED'
-        ELSE 'NOT CERTIFIED'
-    END AS Overall_Certification
-FROM Certification_Summary
-ORDER BY Validation_Sequence ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Consolidates the six verified quality-control categories
-into one final certification report.
-
-Individual checks:
-6 + 1 + 5 + 5 + 6 + 1 = 24 checks.
-
-CERTIFIED means all 24 recorded checks passed.
-
-IMPORTANT:
-All 24 checks are calculated live from the staging tables.
-
-If source data changes, run this query again and
-the result updates by itself.
-
-This certifies the defined checks, not every possible
-data-quality or production-readiness requirement.
-*/
-
--- (vw_Executive_KPIs is created in 7.2.1 below, so it is first read there.)
-
-
--- 7.2 — Final Reporting Tables and Views
--- 7.2.1 — Executive KPI Reporting View
--- Task: Create the missing view and verify its KPIs.
--- (Save the executive summary query as a reusable view.)
--- Business question: Can Midnight Arcade retrieve its
--- major marketing KPIs from one reusable reporting view?
-
-USE sweeps_db2;
-GO
-
-CREATE OR ALTER VIEW dbo.vw_Executive_KPIs AS
-
-WITH Executive_Totals AS (
-    SELECT
-        COUNT(*) AS Total_Observations,
-        SUM(Impressions) AS Total_Impressions,
+    City,
+    ROUND(100.0 * SUM(Clicks) / NULLIF(SUM(Impressions), 0), 2) AS CTR_Percent,
+    ROUND(100.0 * SUM(Installs) / NULLIF(SUM(Clicks), 0), 2) AS Install_Rate_Percent,
+    ROUND(100.0 * SUM(Registrations) / NULLIF(SUM(Installs), 0), 2) AS Registration_Rate_Percent
+FROM Marketing_Clean
+GROUP BY City
+ORDER BY Install_Rate_Percent DESC;
+
+-- FINDING: Melbourne has the best install rate (17.28%) and Adelaide the lowest (15.78%).
+
+-- 5.7.4 Compare each city with the whole business
+-- The gap is in percentage points: city rate minus overall rate.
+WITH City_Totals AS (
+    SELECT
+        City,
         SUM(Clicks) AS Total_Clicks,
         SUM(Installs) AS Total_Installs,
-        SUM(Attributed_Registrations) AS Total_Registrations,
-        ROUND(SUM(Ad_Spend), 2) AS Total_Ad_Spend
-    FROM dbo.Fact_Marketing_Staging
+        SUM(Registrations) AS Total_Registrations,
+        SUM(Ad_Spend) AS Total_Ad_Spend
+    FROM Marketing_Clean
+    GROUP BY City
+),
+City_Rates AS (
+    SELECT
+        City,
+        Total_Installs,
+        Total_Ad_Spend / NULLIF(Total_Registrations, 0) AS Cost_Per_Registration,
+        100.0 * Total_Installs / NULLIF(Total_Clicks, 0) AS City_Rate,
+        100.0 * SUM(Total_Installs) OVER () / SUM(Total_Clicks) OVER () AS Overall_Rate
+    FROM City_Totals
 )
-
 SELECT
-    Total_Observations,
-    Total_Impressions,
-    Total_Clicks,
+    City,
     Total_Installs,
-    Total_Registrations,
-    Total_Ad_Spend,
+    ROUND(Cost_Per_Registration, 2) AS Cost_Per_Registration,
+    ROUND(City_Rate, 2) AS City_Install_Rate,
+    ROUND(Overall_Rate, 2) AS Overall_Install_Rate,
+    ROUND(City_Rate - Overall_Rate, 2) AS Gap_In_Points,
+    CASE
+        WHEN City_Rate IS NULL THEN 'Insufficient Data'
+        WHEN City_Rate < Overall_Rate THEN 'Requires Investigation'
+        ELSE 'Meets Benchmark'
+    END AS Flag
+FROM City_Rates
+ORDER BY Gap_In_Points DESC;
 
-    ROUND(100.0 * Total_Clicks /
-        NULLIF(Total_Impressions, 0), 2)
-        AS Click_Through_Rate_Percent,
+-- FINDING: Perth and Adelaide are below the overall install rate, by 0.55 and 1.07 points.
+--          But they also have the cheapest sign-ups: Perth A$5.52, Adelaide A$5.62. So don't cut them because of the flag.
 
-    ROUND(100.0 * Total_Installs /
-        NULLIF(Total_Clicks, 0), 2)
-        AS Click_To_Install_Rate_Percent,
 
-    ROUND(100.0 * Total_Registrations /
-        NULLIF(Total_Installs, 0), 2)
-        AS Install_To_Registration_Rate_Percent,
+-- ------------------------------------------------------------
+-- 5.8 CAN WE TRUST THESE NUMBERS?
+-- ------------------------------------------------------------
 
-    ROUND(Total_Ad_Spend /
-        NULLIF(Total_Installs, 0), 2)
-        AS Cost_Per_Install,
-
-    ROUND(Total_Ad_Spend /
-        NULLIF(Total_Registrations, 0), 2)
-        AS Cost_Per_Registration
-
-FROM Executive_Totals;
-GO
-
--- Verify that the view exists.
+-- 5.8.1 Count the rows with any problem at all
+-- Each row gets 1 if anything is wrong with it, so a row with three problems is still counted once.
+WITH Problem_Check AS (
+    SELECT
+        CASE
+            WHEN Impressions IS NULL OR Clicks IS NULL OR Installs IS NULL
+              OR Registrations IS NULL OR Ad_Spend IS NULL THEN 1
+            WHEN Impressions < 0 OR Clicks < 0 OR Installs < 0
+              OR Registrations < 0 OR Ad_Spend < 0 THEN 1
+            WHEN Clicks > Impressions OR Installs > Clicks OR Registrations > Installs THEN 1
+            ELSE 0
+        END AS Has_Problem
+    FROM Marketing_Clean
+)
 SELECT
-    name AS View_Name,
-    type_desc AS Object_Type
-FROM sys.views
-WHERE name = 'vw_Executive_KPIs';
+    COUNT(*) AS Total_Rows,
+    SUM(Has_Problem) AS Rows_With_A_Problem,
+    ROUND(100.0 * SUM(Has_Problem) / COUNT(*), 2) AS Problem_Percent,
+    CASE WHEN SUM(Has_Problem) = 0 THEN 'Passed Quality Checks' ELSE 'Requires KPI Investigation' END AS KPI_Status
+FROM Problem_Check;
 
--- Retrieve the executive KPI results.
-SELECT *
-FROM dbo.vw_Executive_KPIs;
+-- FINDING: 0 rows have a problem. This only means the rules above passed.
+
+-- 5.8.2 Recalculate the file's own costs
+-- Cost per click should equal spend divided by clicks. A gap over 1 cent means the file disagrees with itself.
+SELECT
+    SUM(CASE WHEN ABS(Cost_Per_Click - Ad_Spend / NULLIF(Clicks, 0)) > 0.01 THEN 1 ELSE 0 END) AS Wrong_CPC,
+    SUM(CASE WHEN ABS(Cost_Per_Install - Ad_Spend / NULLIF(Installs, 0)) > 0.01 THEN 1 ELSE 0 END) AS Wrong_CPI,
+    SUM(CASE WHEN ABS(Cost_Per_Acquisition - Ad_Spend / NULLIF(Registrations, 0)) > 0.01 THEN 1 ELSE 0 END) AS Wrong_CPA
+FROM Marketing_Clean;
+
+-- FINDING: All 0. The costs in the file agree with the spend.
 
 
+-- ============================================================
+-- PHASE 6: ADVANCED SQL
+-- ============================================================
+
+-- A window function adds a calculation to each row without squashing the rows together.
+-- GROUP BY gives one row per group. OVER () keeps every row and puts the total next to it.
 
 
--- 7.2 — Final Reporting Tables and Views
--- 7.2.2 — Campaign Performance Reporting View
--- Business question (full): For Midnight Arcade's cleaned 2026 marketing dataset in sweeps_db2, create a reusable SQL Server reporting view named dbo.vw_Campaign_Performance that summarises marketing performance separately for each unique campaign. Join every marketing observation in Fact_Marketing_Staging to its corresponding campaign in Dim_Campaign_Staging using Campaign_ID, and combine all observations belonging to the same campaign into one summary row, regardless of platform, city, customer segment or reporting date. Identify each campaign by its identifier, name and marketing channel. For each campaign, calculate total impressions, clicks, installations, attributed registrations and advertising spend. Using these campaign-level totals, calculate the click-through rate as clicks divided by impressions, click-to-install rate as installations divided by clicks, install-to-registration rate as registrations divided by installations, cost per installation as advertising spend divided by installations, and cost per registration as advertising spend divided by registrations. Multiply conversion rates by 100, round all calculated rates and costs to two decimal places, and protect divisions using NULLIF(). Preserve campaigns with zero installations or registrations when matching observation records exist. Finally, retrieve the view and display one row per campaign, showing all reporting metrics, ordered from highest to lowest total installations, using Campaign_ID to resolve installation ties.
--- Business question (short): Can Midnight Arcade retrieve
--- the performance, conversion rates and acquisition costs
--- of all marketing campaigns from one reusable SQL view?
--- Task: Create and verify the campaign reporting view.
--- (Summarise every campaign in one reusable report.)
+-- ------------------------------------------------------------
+-- 6.1 AVG OVER () / COMPARE WITH EVERYONE
+-- ------------------------------------------------------------
 
-USE sweeps_db2;
-GO
+-- 6.1.1 Campaigns above the overall average, using a window
+-- First add up. Then put the average next to every row. Finally keep the ones above it.
+WITH Campaign_Installs AS (
+    SELECT Campaign_ID, Campaign_Name, SUM(Installs) AS Total_Installs
+    FROM Marketing_Clean
+    GROUP BY Campaign_ID, Campaign_Name
+),
+Campaign_Average AS (
+    SELECT
+        Campaign_ID,
+        Campaign_Name,
+        Total_Installs,
+        AVG(CAST(Total_Installs AS DECIMAL(18,2))) OVER () AS Average_Installs
+    FROM Campaign_Installs
+)
+SELECT
+    Campaign_ID,
+    Campaign_Name,
+    Total_Installs,
+    ROUND(Average_Installs, 2) AS Average_Installs,
+    ROUND(Total_Installs - Average_Installs, 2) AS Difference
+FROM Campaign_Average
+WHERE Total_Installs > Average_Installs
+ORDER BY Difference DESC;
 
-CREATE OR ALTER VIEW dbo.vw_Campaign_Performance AS
+-- FINDING: The same 6 campaigns as 5.3.2. Two methods, one answer.
 
+
+-- ------------------------------------------------------------
+-- 6.2 PARTITION BY / COMPARE WITH YOUR OWN GROUP
+-- ------------------------------------------------------------
+
+-- 6.2.1 Campaigns against their own channel
+-- PARTITION BY restarts the average for each channel, so Search is only compared with Search.
+WITH Campaign_Installs AS (
+    SELECT Marketing_Channel, Campaign_ID, Campaign_Name, SUM(Installs) AS Total_Installs
+    FROM Marketing_Clean
+    GROUP BY Marketing_Channel, Campaign_ID, Campaign_Name
+),
+Channel_Average AS (
+    SELECT
+        Marketing_Channel,
+        Campaign_ID,
+        Campaign_Name,
+        Total_Installs,
+        AVG(CAST(Total_Installs AS DECIMAL(18,2))) OVER (PARTITION BY Marketing_Channel) AS Channel_Average
+    FROM Campaign_Installs
+)
+SELECT
+    Marketing_Channel,
+    Campaign_Name,
+    Total_Installs,
+    ROUND(Channel_Average, 2) AS Channel_Average,
+    ROUND(Total_Installs - Channel_Average, 2) AS Difference,
+    CASE WHEN Total_Installs > Channel_Average THEN 'Beats Its Channel' ELSE 'Does Not' END AS Result
+FROM Channel_Average
+ORDER BY Marketing_Channel, Total_Installs DESC;
+
+-- FINDING: Google Brand Search beats the overall average but not its own channel, because Game Search is so big.
+--          Who you compare with changes the answer.
+
+
+-- ------------------------------------------------------------
+-- 6.3 SEVERAL CTEs IN A ROW / STEP BY STEP
+-- ------------------------------------------------------------
+
+-- 6.3.1 Total, then rate, then label, then filter
+-- Each CTE does one job and hands its result to the next. The 20% and 10% lines are my own choice.
 WITH Campaign_Totals AS (
     SELECT
-        C.Campaign_ID,
-        C.Campaign_Name,
-        C.Marketing_Channel,
-        SUM(F.Impressions) AS Total_Impressions,
-        SUM(F.Clicks) AS Total_Clicks,
-        SUM(F.Installs) AS Total_Installs,
-        SUM(F.Attributed_Registrations)
-            AS Total_Registrations,
-        ROUND(SUM(F.Ad_Spend), 2) AS Total_Ad_Spend
-    FROM dbo.Fact_Marketing_Staging AS F
-    INNER JOIN dbo.Dim_Campaign_Staging AS C
-        ON F.Campaign_ID = C.Campaign_ID
-    GROUP BY
-        C.Campaign_ID,
-        C.Campaign_Name,
-        C.Marketing_Channel
+        Campaign_ID,
+        Campaign_Name,
+        SUM(Clicks) AS Total_Clicks,
+        SUM(Installs) AS Total_Installs
+    FROM Marketing_Clean
+    GROUP BY Campaign_ID, Campaign_Name
+),
+Campaign_Rates AS (
+    SELECT
+        Campaign_ID,
+        Campaign_Name,
+        Total_Clicks,
+        Total_Installs,
+        ROUND(100.0 * Total_Installs / NULLIF(Total_Clicks, 0), 2) AS Install_Rate_Percent
+    FROM Campaign_Totals
+),
+Campaign_Labels AS (
+    SELECT
+        Campaign_ID,
+        Campaign_Name,
+        Total_Clicks,
+        Total_Installs,
+        Install_Rate_Percent,
+        CASE
+            WHEN Total_Installs = 0 THEN 'No Installs'
+            WHEN Install_Rate_Percent >= 20 THEN 'High'
+            WHEN Install_Rate_Percent >= 10 THEN 'Moderate'
+            ELSE 'Low'
+        END AS Performance
+    FROM Campaign_Rates
 )
+SELECT *
+FROM Campaign_Labels
+WHERE Performance = 'High'
+ORDER BY Install_Rate_Percent DESC;
 
+-- FINDING: 5 campaigns are High: all four Google ones and Perth Creator Collab.
+
+
+-- ------------------------------------------------------------
+-- 6.4 MONTHS AGAINST THE WHOLE YEAR
+-- ------------------------------------------------------------
+
+-- 6.4.1 Is each month better or worse than the year?
+-- A lower cost is better, so a minus in the cost gap is good news.
+WITH Monthly_Totals AS (
+    SELECT
+        Month,
+        SUM(Clicks) AS Total_Clicks,
+        SUM(Installs) AS Total_Installs,
+        SUM(Registrations) AS Total_Registrations,
+        SUM(Ad_Spend) AS Total_Ad_Spend
+    FROM Marketing_Clean
+    GROUP BY Month
+),
+Monthly_Rates AS (
+    SELECT
+        Month,
+        100.0 * Total_Installs / NULLIF(Total_Clicks, 0) AS Month_Install_Rate,
+        Total_Ad_Spend / NULLIF(Total_Installs, 0) AS Month_CPI,
+        Total_Ad_Spend / NULLIF(Total_Registrations, 0) AS Month_CPR,
+        100.0 * SUM(Total_Installs) OVER () / SUM(Total_Clicks) OVER () AS Year_Install_Rate,
+        SUM(Total_Ad_Spend) OVER () / SUM(Total_Installs) OVER () AS Year_CPI,
+        SUM(Total_Ad_Spend) OVER () / SUM(Total_Registrations) OVER () AS Year_CPR
+    FROM Monthly_Totals
+)
+SELECT
+    Month,
+    ROUND(Month_Install_Rate, 2) AS Install_Rate,
+    ROUND(Month_Install_Rate - Year_Install_Rate, 2) AS Install_Rate_Gap,
+    ROUND(Month_CPI, 2) AS Cost_Per_Install,
+    ROUND(Month_CPI - Year_CPI, 2) AS Cost_Per_Install_Gap,
+    ROUND(Month_CPR, 2) AS Cost_Per_Registration,
+    ROUND(Month_CPR - Year_CPR, 2) AS Cost_Per_Registration_Gap
+FROM Monthly_Rates
+ORDER BY Month;
+
+-- FINDING: December (18.16%) and March (18.04%) have the best install rates. They also have the cheapest installs, A$3.81.
+--          February is the worst: 15.21% and A$4.94.
+
+
+-- ------------------------------------------------------------
+-- 6.5 SHARE OF A TOTAL
+-- ------------------------------------------------------------
+
+-- 6.5.1 Which campaigns carry each phone?
+-- Adds up installs for each phone, then keeps campaigns with 10% or more of them.
+WITH Campaign_Platform AS (
+    SELECT Platform_Name, Campaign_ID, Campaign_Name, SUM(Installs) AS Total_Installs
+    FROM Marketing_Clean
+    GROUP BY Platform_Name, Campaign_ID, Campaign_Name
+),
+Platform_Share AS (
+    SELECT
+        Platform_Name,
+        Campaign_ID,
+        Campaign_Name,
+        Total_Installs,
+        SUM(Total_Installs) OVER (PARTITION BY Platform_Name) AS Platform_Installs,
+        ROUND(100.0 * Total_Installs / SUM(Total_Installs) OVER (PARTITION BY Platform_Name), 2) AS Share_Percent
+    FROM Campaign_Platform
+)
+SELECT *
+FROM Platform_Share
+WHERE Share_Percent >= 10
+ORDER BY Platform_Name, Share_Percent DESC;
+
+-- FINDING: The same four campaigns carry both phones. Google Game Search is first on each: 20% of Android, 23% of iOS.
+
+
+-- ------------------------------------------------------------
+-- 6.6 ROW_NUMBER, RANK AND DENSE_RANK
+-- ------------------------------------------------------------
+
+-- 6.6.1 See the difference with a small example
+-- Our campaigns have no ties, so this made-up list has two scores of 500.
+WITH Example AS (
+    SELECT 'A' AS Campaign, 500 AS Installs
+    UNION ALL
+    SELECT 'B', 500
+    UNION ALL
+    SELECT 'C', 300
+)
+SELECT
+    Campaign,
+    Installs,
+    ROW_NUMBER() OVER (ORDER BY Installs DESC, Campaign) AS Row_Num,
+    RANK() OVER (ORDER BY Installs DESC) AS Rank_Num,
+    DENSE_RANK() OVER (ORDER BY Installs DESC) AS Dense_Rank_Num
+FROM Example
+ORDER BY Row_Num;
+
+-- FINDING: ROW_NUMBER gives 1, 2, 3 (never shares).
+--          RANK gives 1, 1, 3 (shares, then skips).
+--          DENSE_RANK gives 1, 1, 2 (shares, never skips).
+
+-- 6.6.2 Use all three on the real campaigns
+-- With no ties, all three give the same number.
+WITH Campaign_Installs AS (
+    SELECT Campaign_ID, Campaign_Name, SUM(Installs) AS Total_Installs
+    FROM Marketing_Clean
+    GROUP BY Campaign_ID, Campaign_Name
+)
+SELECT
+    Campaign_Name,
+    Total_Installs,
+    ROW_NUMBER() OVER (ORDER BY Total_Installs DESC, Campaign_ID) AS Row_Num,
+    RANK() OVER (ORDER BY Total_Installs DESC) AS Rank_Num,
+    DENSE_RANK() OVER (ORDER BY Total_Installs DESC) AS Dense_Rank_Num
+FROM Campaign_Installs
+ORDER BY Row_Num;
+
+-- 6.6.3 Rank campaigns inside each channel
+-- PARTITION BY starts the ranking again at 1 for every channel.
+WITH Campaign_Installs AS (
+    SELECT Marketing_Channel, Campaign_ID, Campaign_Name, SUM(Installs) AS Total_Installs
+    FROM Marketing_Clean
+    GROUP BY Marketing_Channel, Campaign_ID, Campaign_Name
+)
+SELECT
+    Marketing_Channel,
+    Campaign_Name,
+    Total_Installs,
+    RANK() OVER (PARTITION BY Marketing_Channel ORDER BY Total_Installs DESC) AS Rank_In_Channel
+FROM Campaign_Installs
+ORDER BY Marketing_Channel, Rank_In_Channel;
+
+-- FINDING: The winners are Game Search, Meta App Install, AU Creator Collab and YouTube Competition Ad.
+
+
+-- ------------------------------------------------------------
+-- 6.7 RUNNING TOTALS
+-- ------------------------------------------------------------
+
+-- 6.7.1 Spend so far this year
+-- ORDER BY inside OVER adds each month to everything before it.
+WITH Monthly_Spend AS (
+    SELECT Month, SUM(Ad_Spend) AS Monthly_Ad_Spend
+    FROM Marketing_Clean
+    GROUP BY Month
+),
+Running_Spend AS (
+    SELECT
+        Month,
+        Monthly_Ad_Spend,
+        SUM(Monthly_Ad_Spend) OVER (ORDER BY Month) AS Spend_So_Far
+    FROM Monthly_Spend
+)
+SELECT
+    Month,
+    ROUND(Monthly_Ad_Spend, 2) AS Monthly_Ad_Spend,
+    ROUND(Spend_So_Far, 2) AS Spend_So_Far,
+    ROUND(100.0 * Monthly_Ad_Spend / Spend_So_Far, 2) AS Month_As_Percent_Of_So_Far
+FROM Running_Spend
+ORDER BY Month;
+
+-- FINDING: 56% of the year's money was gone by the end of July. December ends on A$33,450, which matches 3.4.1.
+
+-- 6.7.2 Which months had a big jump in spend?
+-- A big jump means 10% or more above the month before. The 10% line is my own choice.
+WITH Monthly_Spend AS (
+    SELECT Month, ROUND(SUM(Ad_Spend), 2) AS Monthly_Ad_Spend
+    FROM Marketing_Clean
+    GROUP BY Month
+),
+Previous_Spend AS (
+    SELECT
+        Month,
+        Monthly_Ad_Spend,
+        LAG(Monthly_Ad_Spend) OVER (ORDER BY Month) AS Previous_Ad_Spend
+    FROM Monthly_Spend
+),
+Spend_Change AS (
+    SELECT
+        Month,
+        Monthly_Ad_Spend,
+        Previous_Ad_Spend,
+        Monthly_Ad_Spend - Previous_Ad_Spend AS Spend_Difference,
+        ROUND(100.0 * (Monthly_Ad_Spend - Previous_Ad_Spend) / NULLIF(Previous_Ad_Spend, 0), 2) AS Change_Percent
+    FROM Previous_Spend
+)
+SELECT
+    Month,
+    Monthly_Ad_Spend,
+    Previous_Ad_Spend,
+    Spend_Difference,
+    Change_Percent,
+    CASE
+        WHEN Previous_Ad_Spend IS NULL THEN 'First Month'
+        WHEN Change_Percent >= 10 THEN 'Substantial Increase'
+        WHEN Change_Percent > 0 THEN 'Small Increase'
+        WHEN Change_Percent < 0 THEN 'Decrease'
+        ELSE 'No Change'
+    END AS Spend_Change
+FROM Spend_Change
+ORDER BY Month;
+
+-- FINDING: March (+19%), April (+15%), June (+11%) and July (+13%) are big jumps. December drops 24%.
+
+
+-- ------------------------------------------------------------
+-- 6.8 ROLLING AVERAGES
+-- ------------------------------------------------------------
+
+-- 6.8.1 Smooth out the sign-ups
+-- Averages this month and the two before it, so one odd month doesn't fool us.
+WITH Monthly_Registrations AS (
+    SELECT Month, SUM(Registrations) AS Total_Registrations
+    FROM Marketing_Clean
+    GROUP BY Month
+),
+Rolling_Average AS (
+    SELECT
+        Month,
+        Total_Registrations,
+        COUNT(*) OVER (ORDER BY Month ROWS BETWEEN 2 PRECEDING AND CURRENT ROW) AS Months_In_Average,
+        SUM(Total_Registrations) OVER (ORDER BY Month ROWS BETWEEN 2 PRECEDING AND CURRENT ROW) AS Three_Month_Total,
+        ROUND(AVG(CAST(Total_Registrations AS DECIMAL(18,2)))
+              OVER (ORDER BY Month ROWS BETWEEN 2 PRECEDING AND CURRENT ROW), 2) AS Three_Month_Average
+    FROM Monthly_Registrations
+)
+SELECT
+    Month,
+    Total_Registrations,
+    Months_In_Average,
+    Three_Month_Total,
+    Three_Month_Average,
+    Total_Registrations - Three_Month_Average AS Difference,
+    ROUND(100.0 * (Total_Registrations - Three_Month_Average) / NULLIF(Three_Month_Average, 0), 2) AS Difference_Percent,
+    CASE
+        WHEN Total_Registrations > Three_Month_Average THEN 'Above Average'
+        WHEN Total_Registrations < Three_Month_Average THEN 'Below Average'
+        ELSE 'On Average'
+    END AS Result
+FROM Rolling_Average
+ORDER BY Month;
+
+-- FINDING: Sign-ups stay above their average from February to August, then fall below it in September, October and December.
+--          January and February average fewer than 3 months, so read those two lightly.
+
+-- 6.8.2 The year in one line
+-- Shows the best month, how many months beat their average, and where the average started and ended.
+WITH Monthly_Registrations AS (
+    SELECT Month, SUM(Registrations) AS Total_Registrations
+    FROM Marketing_Clean
+    GROUP BY Month
+),
+Rolling_Average AS (
+    SELECT
+        Month,
+        Total_Registrations,
+        ROUND(AVG(CAST(Total_Registrations AS DECIMAL(18,2)))
+              OVER (ORDER BY Month ROWS BETWEEN 2 PRECEDING AND CURRENT ROW), 2) AS Three_Month_Average
+    FROM Monthly_Registrations
+)
+SELECT
+    SUM(Total_Registrations) AS Year_Registrations,
+    MAX(Total_Registrations) AS Best_Month,
+    MAX(Three_Month_Average) AS Best_Three_Month_Average,
+    SUM(CASE WHEN Total_Registrations > Three_Month_Average THEN 1 ELSE 0 END) AS Months_Above,
+    SUM(CASE WHEN Total_Registrations < Three_Month_Average THEN 1 ELSE 0 END) AS Months_Below,
+    SUM(CASE WHEN Total_Registrations = Three_Month_Average THEN 1 ELSE 0 END) AS Months_On,
+    MAX(CASE WHEN Month = 3 THEN Three_Month_Average END) AS March_Average,
+    MAX(CASE WHEN Month = 12 THEN Three_Month_Average END) AS December_Average
+FROM Rolling_Average;
+
+-- FINDING: 8 months above, 3 below, 1 on it. The first full average (March) is 345 and December's is 508.67, so the year grew.
+
+
+-- ------------------------------------------------------------
+-- 6.9 LAG AND LEAD
+-- ------------------------------------------------------------
+
+-- 6.9.1 See the month before and the month after
+-- LAG looks back one row. LEAD looks forward one row.
+WITH Monthly_Installs AS (
+    SELECT Month, SUM(Installs) AS Total_Installs
+    FROM Marketing_Clean
+    GROUP BY Month
+),
+Both_Sides AS (
+    SELECT
+        Month,
+        LAG(Total_Installs) OVER (ORDER BY Month) AS Month_Before,
+        Total_Installs,
+        LEAD(Total_Installs) OVER (ORDER BY Month) AS Month_After
+    FROM Monthly_Installs
+)
+SELECT
+    Month,
+    Month_Before,
+    Total_Installs,
+    Month_After,
+    Total_Installs - Month_Before AS Change_From_Before,
+    Month_After - Total_Installs AS Change_To_After,
+    CASE
+        WHEN Month_Before IS NULL THEN 'No Month Before'
+        WHEN Month_After IS NULL THEN 'No Month After'
+        WHEN Total_Installs > Month_Before AND Total_Installs > Month_After THEN 'Peak'
+        WHEN Total_Installs < Month_Before AND Total_Installs < Month_After THEN 'Dip'
+        ELSE 'In Between'
+    END AS Shape
+FROM Both_Sides
+ORDER BY Month;
+
+-- FINDING: Peaks in March, August and November. Dips in April and September.
+
+
+-- ------------------------------------------------------------
+-- 6.10 TOP 3 IN EACH GROUP
+-- ------------------------------------------------------------
+
+-- 6.10.1 Best three campaigns on each phone
+-- Rank inside each phone, then keep ranks 1 to 3.
+WITH Campaign_Platform AS (
+    SELECT Platform_Name, Campaign_ID, Campaign_Name, SUM(Installs) AS Total_Installs
+    FROM Marketing_Clean
+    GROUP BY Platform_Name, Campaign_ID, Campaign_Name
+),
+Platform_Ranking AS (
+    SELECT
+        Platform_Name,
+        Campaign_ID,
+        Campaign_Name,
+        Total_Installs,
+        ROW_NUMBER() OVER (PARTITION BY Platform_Name ORDER BY Total_Installs DESC, Campaign_ID) AS Campaign_Rank
+    FROM Campaign_Platform
+)
+SELECT *
+FROM Platform_Ranking
+WHERE Campaign_Rank <= 3
+ORDER BY Platform_Name, Campaign_Rank;
+
+-- FINDING: Android: Game Search, Meta App Install, Visitor Retarget. iOS: Game Search, Visitor Retarget, Brand Search.
+
+-- 6.10.2 Check that nobody was unfairly left out
+-- If 3rd and 4th had the same installs, ROW_NUMBER would drop one of them without telling us.
+WITH Campaign_Platform AS (
+    SELECT Platform_Name, Campaign_ID, Campaign_Name, SUM(Installs) AS Total_Installs
+    FROM Marketing_Clean
+    GROUP BY Platform_Name, Campaign_ID, Campaign_Name
+),
+Platform_Ranking AS (
+    SELECT
+        Platform_Name,
+        Campaign_Name,
+        Total_Installs,
+        ROW_NUMBER() OVER (PARTITION BY Platform_Name ORDER BY Total_Installs DESC, Campaign_ID) AS Campaign_Rank,
+        LEAD(Total_Installs) OVER (PARTITION BY Platform_Name ORDER BY Total_Installs DESC, Campaign_ID) AS Next_Campaign_Installs
+    FROM Campaign_Platform
+)
+SELECT
+    Platform_Name,
+    Campaign_Name,
+    Total_Installs,
+    Next_Campaign_Installs,
+    CASE WHEN Total_Installs = Next_Campaign_Installs THEN 'Tie' ELSE 'No Tie' END AS Third_Place_Check
+FROM Platform_Ranking
+WHERE Campaign_Rank = 3;
+
+-- FINDING: No tie, but Android was close: 533 against 530.
+
+-- 6.10.3 Put Android and iOS side by side
+-- MAX(CASE ...) turns rows into columns, so each campaign is one line.
+WITH Campaign_Platform AS (
+    SELECT Platform_Name, Campaign_ID, Campaign_Name, SUM(Installs) AS Total_Installs
+    FROM Marketing_Clean
+    GROUP BY Platform_Name, Campaign_ID, Campaign_Name
+),
+Platform_Ranking AS (
+    SELECT
+        Platform_Name,
+        Campaign_ID,
+        Campaign_Name,
+        Total_Installs,
+        ROW_NUMBER() OVER (PARTITION BY Platform_Name ORDER BY Total_Installs DESC, Campaign_ID) AS Campaign_Rank
+    FROM Campaign_Platform
+)
+SELECT
+    Campaign_Name,
+    MAX(CASE WHEN Platform_Name = 'Android' THEN Total_Installs END) AS Android_Installs,
+    MAX(CASE WHEN Platform_Name = 'Android' THEN Campaign_Rank END) AS Android_Rank,
+    MAX(CASE WHEN Platform_Name = 'iOS' THEN Total_Installs END) AS iOS_Installs,
+    MAX(CASE WHEN Platform_Name = 'iOS' THEN Campaign_Rank END) AS iOS_Rank,
+    SUM(Total_Installs) AS Both_Phones
+FROM Platform_Ranking
+GROUP BY Campaign_Name
+HAVING MIN(Campaign_Rank) <= 3
+ORDER BY Both_Phones DESC;
+
+-- FINDING: Game Search is 1st on both. Meta App Install is 2nd on Android but 4th on iOS.
+
+
+-- ============================================================
+-- PHASE 7: FINAL CHECKS, VIEWS AND THE STORED PROCEDURE
+-- ============================================================
+
+-- ------------------------------------------------------------
+-- 7.1 ONE FINAL CHECKLIST
+-- ------------------------------------------------------------
+
+-- 7.1.1 Run every check at once
+-- Each line counts problems. 0 problems = PASS. Checks 1 to 24 are on the cleaned tables, 25 and 26 are on the joined one.
+WITH All_Checks AS (
+    SELECT 1 AS Check_No, 'Row Counts' AS Check_Type, 'Fact_Marketing' AS What_Was_Checked, ABS(COUNT(*) - 10000) AS Problems
+    FROM Fact_Marketing_Staging
+    UNION ALL
+    SELECT 2, 'Row Counts', 'Dim_Campaign', ABS(COUNT(*) - 15)
+    FROM Dim_Campaign_Staging
+    UNION ALL
+    SELECT 3, 'Row Counts', 'Dim_CustomerSegment', ABS(COUNT(*) - 61)
+    FROM Dim_CustomerSegment_Staging
+    UNION ALL
+    SELECT 4, 'Row Counts', 'Dim_Date', ABS(COUNT(*) - 365)
+    FROM Dim_Date_Staging
+    UNION ALL
+    SELECT 5, 'Row Counts', 'Dim_Geography', ABS(COUNT(*) - 5)
+    FROM Dim_Geography_Staging
+    UNION ALL
+    SELECT 6, 'Row Counts', 'Dim_Platform', ABS(COUNT(*) - 2)
+    FROM Dim_Platform_Staging
+    UNION ALL
+    SELECT 7, 'Unique IDs', 'Fact_Marketing', COUNT(*) - COUNT(DISTINCT Marketing_Performance_ID)
+    FROM Fact_Marketing_Staging
+    UNION ALL
+    SELECT 8, 'Unique IDs', 'Dim_Campaign', COUNT(*) - COUNT(DISTINCT Campaign_ID)
+    FROM Dim_Campaign_Staging
+    UNION ALL
+    SELECT 9, 'Unique IDs', 'Dim_CustomerSegment', COUNT(*) - COUNT(DISTINCT CustomerSegment_ID)
+    FROM Dim_CustomerSegment_Staging
+    UNION ALL
+    SELECT 10, 'Unique IDs', 'Dim_Date', COUNT(*) - COUNT(DISTINCT Date_ID)
+    FROM Dim_Date_Staging
+    UNION ALL
+    SELECT 11, 'Unique IDs', 'Dim_Geography', COUNT(*) - COUNT(DISTINCT Country_ID)
+    FROM Dim_Geography_Staging
+    UNION ALL
+    SELECT 12, 'Unique IDs', 'Dim_Platform', COUNT(*) - COUNT(DISTINCT Platform_ID)
+    FROM Dim_Platform_Staging
+    UNION ALL
+    SELECT 13, 'IDs Match', 'Dim_Campaign', COUNT(*)
+    FROM Fact_Marketing_Staging AS f
+    LEFT JOIN Dim_Campaign_Staging AS d ON f.Campaign_ID = d.Campaign_ID
+    WHERE d.Campaign_ID IS NULL
+    UNION ALL
+    SELECT 14, 'IDs Match', 'Dim_CustomerSegment', COUNT(*)
+    FROM Fact_Marketing_Staging AS f
+    LEFT JOIN Dim_CustomerSegment_Staging AS d ON f.CustomerSegment_ID = d.CustomerSegment_ID
+    WHERE d.CustomerSegment_ID IS NULL
+    UNION ALL
+    SELECT 15, 'IDs Match', 'Dim_Date', COUNT(*)
+    FROM Fact_Marketing_Staging AS f
+    LEFT JOIN Dim_Date_Staging AS d ON f.Date_ID = d.Date_ID
+    WHERE d.Date_ID IS NULL
+    UNION ALL
+    SELECT 16, 'IDs Match', 'Dim_Geography', COUNT(*)
+    FROM Fact_Marketing_Staging AS f
+    LEFT JOIN Dim_Geography_Staging AS d ON f.Country_ID = d.Country_ID
+    WHERE d.Country_ID IS NULL
+    UNION ALL
+    SELECT 17, 'IDs Match', 'Dim_Platform', COUNT(*)
+    FROM Fact_Marketing_Staging AS f
+    LEFT JOIN Dim_Platform_Staging AS d ON f.Platform_ID = d.Platform_ID
+    WHERE d.Platform_ID IS NULL
+    UNION ALL
+    SELECT 18, 'No Missing Or Negative', 'Impressions', COUNT(*)
+    FROM Fact_Marketing_Staging
+    WHERE Impressions IS NULL OR Impressions < 0
+    UNION ALL
+    SELECT 19, 'No Missing Or Negative', 'Clicks', COUNT(*)
+    FROM Fact_Marketing_Staging
+    WHERE Clicks IS NULL OR Clicks < 0
+    UNION ALL
+    SELECT 20, 'No Missing Or Negative', 'Installs', COUNT(*)
+    FROM Fact_Marketing_Staging
+    WHERE Installs IS NULL OR Installs < 0
+    UNION ALL
+    SELECT 21, 'No Missing Or Negative', 'Attributed_Registrations', COUNT(*)
+    FROM Fact_Marketing_Staging
+    WHERE Attributed_Registrations IS NULL OR Attributed_Registrations < 0
+    UNION ALL
+    SELECT 22, 'No Missing Or Negative', 'Waitlist_Signups', COUNT(*)
+    FROM Fact_Marketing_Staging
+    WHERE Waitlist_Signups IS NULL OR Waitlist_Signups < 0
+    UNION ALL
+    SELECT 23, 'No Missing Or Negative', 'Ad_Spend', COUNT(*)
+    FROM Fact_Marketing_Staging
+    WHERE Ad_Spend IS NULL OR Ad_Spend < 0
+    UNION ALL
+    SELECT 24, 'Funnel Makes Sense', 'Views, clicks, installs, sign-ups', COUNT(*)
+    FROM Fact_Marketing_Staging
+    WHERE Clicks > Impressions OR Installs > Clicks OR Attributed_Registrations > Installs
+    UNION ALL
+    SELECT 25, 'Clean Table', 'Row count', ABS(COUNT(*) - 10000)
+    FROM Marketing_Clean
+    UNION ALL
+    SELECT 26, 'Clean Table', 'Every record appears once', COUNT(*) - COUNT(DISTINCT Marketing_Performance_ID)
+    FROM Marketing_Clean
+)
+SELECT
+    Check_No,
+    Check_Type,
+    What_Was_Checked,
+    Problems,
+    CASE WHEN Problems = 0 THEN 'PASS' ELSE 'FAIL' END AS Result,
+    CASE WHEN SUM(Problems) OVER () = 0 THEN 'CERTIFIED' ELSE 'NOT CERTIFIED' END AS Overall
+FROM All_Checks
+ORDER BY Check_No;
+
+-- FINDING: All 26 checks pass and the data is CERTIFIED. That only means these 26 rules passed.
+
+
+-- ------------------------------------------------------------
+-- 7.2 VIEWS
+-- ------------------------------------------------------------
+
+-- A view is a saved query. It holds no data, so it always shows the latest numbers.
+-- Power BI can connect to these views, or you can export them.
+
+-- 7.2.1 The whole business in one row
+-- For managers: every total and every KPI.
+IF OBJECT_ID('vw_Executive_KPIs', 'V') IS NOT NULL
+    DROP VIEW vw_Executive_KPIs;
+GO
+
+CREATE VIEW vw_Executive_KPIs AS
+SELECT
+    COUNT(*) AS Total_Observations,
+    SUM(Impressions) AS Total_Impressions,
+    SUM(Clicks) AS Total_Clicks,
+    SUM(Installs) AS Total_Installs,
+    SUM(Registrations) AS Total_Registrations,
+    ROUND(SUM(Ad_Spend), 2) AS Total_Ad_Spend,
+    ROUND(100.0 * SUM(Clicks) / NULLIF(SUM(Impressions), 0), 2) AS Click_Through_Rate_Percent,
+    ROUND(100.0 * SUM(Installs) / NULLIF(SUM(Clicks), 0), 2) AS Click_To_Install_Rate_Percent,
+    ROUND(100.0 * SUM(Registrations) / NULLIF(SUM(Installs), 0), 2) AS Install_To_Registration_Rate_Percent,
+    ROUND(SUM(Ad_Spend) / NULLIF(SUM(Installs), 0), 2) AS Cost_Per_Install,
+    ROUND(SUM(Ad_Spend) / NULLIF(SUM(Registrations), 0), 2) AS Cost_Per_Registration
+FROM Marketing_Clean;
+GO
+
+-- 7.2.2 One row per campaign
+-- Shows which ads work.
+IF OBJECT_ID('vw_Campaign_Performance', 'V') IS NOT NULL
+    DROP VIEW vw_Campaign_Performance;
+GO
+
+CREATE VIEW vw_Campaign_Performance AS
 SELECT
     Campaign_ID,
     Campaign_Name,
     Marketing_Channel,
-    Total_Impressions,
-    Total_Clicks,
-    Total_Installs,
-    Total_Registrations,
-    Total_Ad_Spend,
-
-    ROUND(100.0 * Total_Clicks /
-        NULLIF(Total_Impressions, 0), 2)
-        AS Click_Through_Rate_Percent,
-
-    ROUND(100.0 * Total_Installs /
-        NULLIF(Total_Clicks, 0), 2)
-        AS Click_To_Install_Rate_Percent,
-
-    ROUND(100.0 * Total_Registrations /
-        NULLIF(Total_Installs, 0), 2)
-        AS Install_To_Registration_Rate_Percent,
-
-    ROUND(Total_Ad_Spend /
-        NULLIF(Total_Installs, 0), 2)
-        AS Cost_Per_Install,
-
-    ROUND(Total_Ad_Spend /
-        NULLIF(Total_Registrations, 0), 2)
-        AS Cost_Per_Registration
-
-FROM Campaign_Totals;
+    SUM(Impressions) AS Total_Impressions,
+    SUM(Clicks) AS Total_Clicks,
+    SUM(Installs) AS Total_Installs,
+    SUM(Registrations) AS Total_Registrations,
+    ROUND(SUM(Ad_Spend), 2) AS Total_Ad_Spend,
+    ROUND(100.0 * SUM(Clicks) / NULLIF(SUM(Impressions), 0), 2) AS Click_Through_Rate_Percent,
+    ROUND(100.0 * SUM(Installs) / NULLIF(SUM(Clicks), 0), 2) AS Click_To_Install_Rate_Percent,
+    ROUND(100.0 * SUM(Registrations) / NULLIF(SUM(Installs), 0), 2) AS Install_To_Registration_Rate_Percent,
+    ROUND(SUM(Ad_Spend) / NULLIF(SUM(Installs), 0), 2) AS Cost_Per_Install,
+    ROUND(SUM(Ad_Spend) / NULLIF(SUM(Registrations), 0), 2) AS Cost_Per_Registration
+FROM Marketing_Clean
+GROUP BY
+    Campaign_ID,
+    Campaign_Name,
+    Marketing_Channel;
 GO
 
--- Verify that the reporting view exists.
-SELECT
-    name AS View_Name,
-    type_desc AS Object_Type
-FROM sys.views
-WHERE name = 'vw_Campaign_Performance';
-
--- Retrieve all campaign performance results.
-SELECT *
-FROM dbo.vw_Campaign_Performance
-ORDER BY
-    Total_Installs DESC,
-    Campaign_ID ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Shows each campaign's installation volume,
-registration performance, conversion efficiency
-and advertising acquisition costs.
-
-Each campaign appears once, combining its
-performance across all marketing observations.
-
-IMPORTANT:
-The view calculates conversion rates using
-aggregated campaign totals, not averages of
-individual observation-level conversion rates.
-
-NULLIF prevents division by zero.
-
-Campaigns with zero installations or registrations
-remain in the report if fact records exist.
-
-CREATE OR ALTER VIEW stores the query definition.
-It does not modify the cleaned staging tables.
-
-The final ORDER BY applies when retrieving the view,
-rather than inside the view definition.
-*/
-
-
--- 7.2 — Final Reporting Tables and Views
--- 7.2.3 — Marketing Channel Performance Reporting View
--- Business question (full): For Midnight Arcade's cleaned 2026 marketing dataset in sweeps_db2, create a reusable SQL Server reporting view named dbo.vw_Channel_Performance that summarises marketing performance separately for each unique marketing channel. Join every marketing observation in Fact_Marketing_Staging to its corresponding campaign in Dim_Campaign_Staging using Campaign_ID, and use the campaign's Marketing_Channel to combine observations belonging to the same channel into one summary row, regardless of individual campaign, platform, city, customer segment or reporting date. For each marketing channel, calculate the number of distinct campaigns, total impressions, total clicks, total installations, total attributed registrations and total advertising spend. Using these channel-level totals, calculate the click-through rate as clicks divided by impressions, click-to-install rate as installations divided by clicks, install-to-registration rate as registrations divided by installations, cost per installation as advertising spend divided by installations, and cost per registration as advertising spend divided by registrations. Multiply conversion rates by 100, round all calculated rates and costs to two decimal places, and protect divisions against zero denominators using NULLIF(). Finally, retrieve the reporting view and display one row per marketing channel, showing all performance measures, ordered from highest to lowest total installations, using the marketing channel name to resolve installation ties.
--- Business question (short): How do Midnight Arcade's
--- marketing channels compare in installation volume,
--- conversion rates and acquisition costs?
--- Task: Create and verify a channel performance reporting view.
--- (Combine campaign results into their marketing channels.)
-
-USE sweeps_db2;
+-- 7.2.3 One row per channel
+-- Shows where the money goes.
+IF OBJECT_ID('vw_Channel_Performance', 'V') IS NOT NULL
+    DROP VIEW vw_Channel_Performance;
 GO
 
-CREATE OR ALTER VIEW dbo.vw_Channel_Performance AS
-
-WITH Channel_Totals AS (
-    SELECT
-        C.Marketing_Channel,
-        COUNT(DISTINCT C.Campaign_ID) AS Total_Campaigns,
-        SUM(F.Impressions) AS Total_Impressions,
-        SUM(F.Clicks) AS Total_Clicks,
-        SUM(F.Installs) AS Total_Installs,
-        SUM(F.Attributed_Registrations)
-            AS Total_Registrations,
-        ROUND(SUM(F.Ad_Spend), 2) AS Total_Ad_Spend
-    FROM dbo.Fact_Marketing_Staging AS F
-    INNER JOIN dbo.Dim_Campaign_Staging AS C
-        ON F.Campaign_ID = C.Campaign_ID
-    GROUP BY
-        C.Marketing_Channel
-)
-
+CREATE VIEW vw_Channel_Performance AS
 SELECT
     Marketing_Channel,
-    Total_Campaigns,
-    Total_Impressions,
-    Total_Clicks,
-    Total_Installs,
-    Total_Registrations,
-    Total_Ad_Spend,
-
-    ROUND(100.0 * Total_Clicks /
-        NULLIF(Total_Impressions, 0), 2)
-        AS Click_Through_Rate_Percent,
-
-    ROUND(100.0 * Total_Installs /
-        NULLIF(Total_Clicks, 0), 2)
-        AS Click_To_Install_Rate_Percent,
-
-    ROUND(100.0 * Total_Registrations /
-        NULLIF(Total_Installs, 0), 2)
-        AS Install_To_Registration_Rate_Percent,
-
-    ROUND(Total_Ad_Spend /
-        NULLIF(Total_Installs, 0), 2)
-        AS Cost_Per_Install,
-
-    ROUND(Total_Ad_Spend /
-        NULLIF(Total_Registrations, 0), 2)
-        AS Cost_Per_Registration
-
-FROM Channel_Totals;
+    COUNT(DISTINCT Campaign_ID) AS Total_Campaigns,
+    SUM(Impressions) AS Total_Impressions,
+    SUM(Clicks) AS Total_Clicks,
+    SUM(Installs) AS Total_Installs,
+    SUM(Registrations) AS Total_Registrations,
+    ROUND(SUM(Ad_Spend), 2) AS Total_Ad_Spend,
+    ROUND(100.0 * SUM(Clicks) / NULLIF(SUM(Impressions), 0), 2) AS Click_Through_Rate_Percent,
+    ROUND(100.0 * SUM(Installs) / NULLIF(SUM(Clicks), 0), 2) AS Click_To_Install_Rate_Percent,
+    ROUND(100.0 * SUM(Registrations) / NULLIF(SUM(Installs), 0), 2) AS Install_To_Registration_Rate_Percent,
+    ROUND(SUM(Ad_Spend) / NULLIF(SUM(Installs), 0), 2) AS Cost_Per_Install,
+    ROUND(SUM(Ad_Spend) / NULLIF(SUM(Registrations), 0), 2) AS Cost_Per_Registration
+FROM Marketing_Clean
+GROUP BY
+    Marketing_Channel;
 GO
 
--- Verify that the reporting view exists.
-SELECT
-    name AS View_Name,
-    type_desc AS Object_Type
-FROM sys.views
-WHERE name = 'vw_Channel_Performance';
-
--- Retrieve channel performance results.
-SELECT *
-FROM dbo.vw_Channel_Performance
-ORDER BY
-    Total_Installs DESC,
-    Marketing_Channel ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Shows the relative performance of the four
-marketing channels.
-
-Each channel combines results from all
-campaigns belonging to that channel.
-
-The report measures installation volume,
-conversion efficiency and acquisition costs.
-
-IMPORTANT:
-COUNT(DISTINCT Campaign_ID) prevents repeated
-marketing observations from inflating the
-number of campaigns.
-
-GROUP BY Marketing_Channel produces one row
-per channel, not one row per campaign.
-
-Conversion rates are calculated using channel
-totals, rather than averaging campaign rates.
-
-The view does not modify the staging tables.
-*/
-
-
-
--- 7.2 — Final Reporting Tables and Views
--- 7.2.4 — Geography Performance Reporting View
--- Business question (full): For Midnight Arcade's cleaned 2026
--- marketing dataset in sweeps_db2, create a reusable SQL Server
--- reporting view named dbo.vw_Geography_Performance that summarises
--- marketing performance separately for each Australian city.
--- Join marketing observations in Fact_Marketing_Staging to
--- Dim_Geography_Staging using the shared Country_ID column,
--- and retrieve each city's name and region. Combine all
--- marketing observations belonging to the same unique geography
--- into one summary row, regardless of campaign, platform,
--- customer segment or reporting date. For each geography,
--- calculate total impressions, clicks, installations, attributed
--- registrations and advertising spend. Using these geographic
--- totals, calculate the click-through rate as clicks divided
--- by impressions, the click-to-install rate as installations
--- divided by clicks, the install-to-registration rate as
--- registrations divided by installations, the cost per
--- installation as advertising spend divided by installations,
--- and the cost per registration as advertising spend divided
--- by registrations. Multiply conversion rates by 100, round
--- calculated rates and costs to two decimal places, and
--- protect division against zero using NULLIF(). Finally,
--- retrieve the reporting view and display one row per geography
--- showing its identifier, city, region, marketing totals,
--- conversion rates and acquisition costs, ordered from
--- highest to lowest installations, with Country_ID resolving ties.
--- Business question (short): How do Midnight Arcade's five
--- Australian markets compare in installations, conversion
--- efficiency and advertising costs?
--- Task: Create and verify the geography performance view.
--- (Summarise marketing performance separately for each city.)
-
-USE sweeps_db2;
+-- 7.2.4 One row per city
+-- Shows which market does best.
+IF OBJECT_ID('vw_Geography_Performance', 'V') IS NOT NULL
+    DROP VIEW vw_Geography_Performance;
 GO
 
-CREATE OR ALTER VIEW dbo.vw_Geography_Performance AS
-
-WITH Geography_Totals AS (
-    SELECT
-        G.Country_ID,
-        G.City,
-        G.Region,
-        SUM(F.Impressions) AS Total_Impressions,
-        SUM(F.Clicks) AS Total_Clicks,
-        SUM(F.Installs) AS Total_Installs,
-        SUM(F.Attributed_Registrations)
-            AS Total_Registrations,
-        ROUND(SUM(F.Ad_Spend), 2) AS Total_Ad_Spend
-    FROM dbo.Fact_Marketing_Staging AS F
-    INNER JOIN dbo.Dim_Geography_Staging AS G
-        ON F.Country_ID = G.Country_ID
-    GROUP BY
-        G.Country_ID,
-        G.City,
-        G.Region
-)
-
+CREATE VIEW vw_Geography_Performance AS
 SELECT
     Country_ID,
     City,
     Region,
-    Total_Impressions,
-    Total_Clicks,
-    Total_Installs,
-    Total_Registrations,
-    Total_Ad_Spend,
-
-    ROUND(100.0 * Total_Clicks /
-        NULLIF(Total_Impressions, 0), 2)
-        AS Click_Through_Rate_Percent,
-
-    ROUND(100.0 * Total_Installs /
-        NULLIF(Total_Clicks, 0), 2)
-        AS Click_To_Install_Rate_Percent,
-
-    ROUND(100.0 * Total_Registrations /
-        NULLIF(Total_Installs, 0), 2)
-        AS Install_To_Registration_Rate_Percent,
-
-    ROUND(Total_Ad_Spend /
-        NULLIF(Total_Installs, 0), 2)
-        AS Cost_Per_Install,
-
-    ROUND(Total_Ad_Spend /
-        NULLIF(Total_Registrations, 0), 2)
-        AS Cost_Per_Registration
-
-FROM Geography_Totals;
+    SUM(Impressions) AS Total_Impressions,
+    SUM(Clicks) AS Total_Clicks,
+    SUM(Installs) AS Total_Installs,
+    SUM(Registrations) AS Total_Registrations,
+    ROUND(SUM(Ad_Spend), 2) AS Total_Ad_Spend,
+    ROUND(100.0 * SUM(Clicks) / NULLIF(SUM(Impressions), 0), 2) AS Click_Through_Rate_Percent,
+    ROUND(100.0 * SUM(Installs) / NULLIF(SUM(Clicks), 0), 2) AS Click_To_Install_Rate_Percent,
+    ROUND(100.0 * SUM(Registrations) / NULLIF(SUM(Installs), 0), 2) AS Install_To_Registration_Rate_Percent,
+    ROUND(SUM(Ad_Spend) / NULLIF(SUM(Installs), 0), 2) AS Cost_Per_Install,
+    ROUND(SUM(Ad_Spend) / NULLIF(SUM(Registrations), 0), 2) AS Cost_Per_Registration
+FROM Marketing_Clean
+GROUP BY
+    Country_ID,
+    City,
+    Region;
 GO
 
--- Verify that the reporting view exists.
-SELECT
-    name AS View_Name,
-    type_desc AS Object_Type
-FROM sys.views
-WHERE name = 'vw_Geography_Performance';
-
--- Retrieve geographic performance results.
-SELECT *
-FROM dbo.vw_Geography_Performance
-ORDER BY
-    Total_Installs DESC,
-    Country_ID ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Compares marketing performance across
-Midnight Arcade's five Australian cities.
-
-Each geography has one reporting row containing
-its marketing totals and acquisition costs.
-
-IMPORTANT:
-The verified geographic relationship uses
-Country_ID, not Geography_ID.
-
-GROUP BY Country_ID, City, Region preserves one
-summary row per unique geography identifier.
-
-Conversion rates are calculated from aggregated
-totals rather than averaged observation rates.
-
-The view does not modify the staging tables.
-*/
-
-
-
--- 7.2 — Final Reporting Tables and Views
--- 7.2.5 — Platform Performance Reporting View
--- Business question (full): For Midnight Arcade's cleaned 2026
--- marketing dataset in sweeps_db2, create a reusable SQL Server
--- reporting view named dbo.vw_Platform_Performance that summarises
--- marketing performance separately for Android and iOS. Join all
--- marketing observations in Fact_Marketing_Staging to their
--- corresponding records in Dim_Platform_Staging using Platform_ID,
--- and retrieve each platform's name. Combine all marketing
--- observations belonging to the same unique platform into one
--- summary row, regardless of campaign, city, customer segment
--- or reporting date. For each platform, calculate the number
--- of marketing observations, total impressions, clicks,
--- installations, attributed registrations and advertising spend.
--- Using these platform-level totals, calculate the click-through
--- rate as clicks divided by impressions, click-to-install rate
--- as installations divided by clicks, install-to-registration
--- rate as registrations divided by installations, cost per
--- installation as advertising spend divided by installations,
--- and cost per registration as advertising spend divided by
--- registrations. Multiply conversion rates by 100, round
--- calculated rates and costs to two decimal places, and protect
--- divisions against zero using NULLIF(). Finally, retrieve the
--- reporting view and display one row per platform, showing its
--- identifier, name, marketing totals, conversion rates and
--- acquisition costs, ordered from highest to lowest installations,
--- using Platform_ID to resolve ties.
--- Business question (short): How do Android and iOS compare
--- in installation volume, conversion performance and
--- advertising acquisition costs?
--- Task: Create and verify the platform performance reporting view.
--- (Summarise Android and iOS separately in one reusable report.)
-
-USE sweeps_db2;
+-- 7.2.5 One row per phone
+-- Android against iOS.
+IF OBJECT_ID('vw_Platform_Performance', 'V') IS NOT NULL
+    DROP VIEW vw_Platform_Performance;
 GO
 
-CREATE OR ALTER VIEW dbo.vw_Platform_Performance AS
-
-WITH Platform_Totals AS (
-    SELECT
-        P.Platform_ID,
-        P.Platform_Name,
-        COUNT(*) AS Total_Observations,
-        SUM(F.Impressions) AS Total_Impressions,
-        SUM(F.Clicks) AS Total_Clicks,
-        SUM(F.Installs) AS Total_Installs,
-        SUM(F.Attributed_Registrations)
-            AS Total_Registrations,
-        ROUND(SUM(F.Ad_Spend), 2) AS Total_Ad_Spend
-    FROM dbo.Fact_Marketing_Staging AS F
-    INNER JOIN dbo.Dim_Platform_Staging AS P
-        ON F.Platform_ID = P.Platform_ID
-    GROUP BY
-        P.Platform_ID,
-        P.Platform_Name
-)
-
+CREATE VIEW vw_Platform_Performance AS
 SELECT
     Platform_ID,
     Platform_Name,
-    Total_Observations,
-    Total_Impressions,
-    Total_Clicks,
-    Total_Installs,
-    Total_Registrations,
-    Total_Ad_Spend,
-
-    ROUND(100.0 * Total_Clicks /
-        NULLIF(Total_Impressions, 0), 2)
-        AS Click_Through_Rate_Percent,
-
-    ROUND(100.0 * Total_Installs /
-        NULLIF(Total_Clicks, 0), 2)
-        AS Click_To_Install_Rate_Percent,
-
-    ROUND(100.0 * Total_Registrations /
-        NULLIF(Total_Installs, 0), 2)
-        AS Install_To_Registration_Rate_Percent,
-
-    ROUND(Total_Ad_Spend /
-        NULLIF(Total_Installs, 0), 2)
-        AS Cost_Per_Install,
-
-    ROUND(Total_Ad_Spend /
-        NULLIF(Total_Registrations, 0), 2)
-        AS Cost_Per_Registration
-
-FROM Platform_Totals;
+    COUNT(*) AS Total_Observations,
+    SUM(Impressions) AS Total_Impressions,
+    SUM(Clicks) AS Total_Clicks,
+    SUM(Installs) AS Total_Installs,
+    SUM(Registrations) AS Total_Registrations,
+    ROUND(SUM(Ad_Spend), 2) AS Total_Ad_Spend,
+    ROUND(100.0 * SUM(Clicks) / NULLIF(SUM(Impressions), 0), 2) AS Click_Through_Rate_Percent,
+    ROUND(100.0 * SUM(Installs) / NULLIF(SUM(Clicks), 0), 2) AS Click_To_Install_Rate_Percent,
+    ROUND(100.0 * SUM(Registrations) / NULLIF(SUM(Installs), 0), 2) AS Install_To_Registration_Rate_Percent,
+    ROUND(SUM(Ad_Spend) / NULLIF(SUM(Installs), 0), 2) AS Cost_Per_Install,
+    ROUND(SUM(Ad_Spend) / NULLIF(SUM(Registrations), 0), 2) AS Cost_Per_Registration
+FROM Marketing_Clean
+GROUP BY
+    Platform_ID,
+    Platform_Name;
 GO
 
--- Verify that the reporting view exists.
-SELECT
-    name AS View_Name,
-    type_desc AS Object_Type
-FROM sys.views
-WHERE name = 'vw_Platform_Performance';
-
--- Retrieve platform performance results.
-SELECT *
-FROM dbo.vw_Platform_Performance
-ORDER BY
-    Total_Installs DESC,
-    Platform_ID ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Compares Midnight Arcade's Android and iOS
-marketing performance and acquisition costs.
-
-Each platform has one reporting row containing
-its aggregated marketing results.
-
-IMPORTANT:
-GROUP BY Platform_ID, Platform_Name creates
-one summary row per unique platform.
-
-Conversion rates and acquisition costs are
-calculated using aggregated platform totals.
-
-The view stores a reusable SQL definition.
-It does not modify the cleaned staging tables.
-*/
-
-
-
--- 7.2 — Final Reporting Tables and Views
--- 7.2.6 — Customer Segment Performance Reporting View
--- Business question (full): For Midnight Arcade's cleaned 2026
--- marketing dataset in sweeps_db2, create a reusable SQL Server
--- reporting view named dbo.vw_CustomerSegment_Performance that
--- summarises marketing performance separately for each unique
--- customer segment identifier in the cleaned staging data.
--- Join every marketing observation in Fact_Marketing_Staging
--- to its corresponding record in Dim_CustomerSegment_Staging
--- using the shared CustomerSegment_ID. Combine all marketing
--- observations belonging to the same unique customer segment
--- identifier into one summary row, regardless of campaign,
--- platform, geography or reporting date. For each customer
--- segment identifier, calculate the number of marketing
--- observations, total impressions, clicks, installations,
--- attributed registrations and advertising spend. Using
--- these aggregated totals, calculate the click-through rate
--- as clicks divided by impressions, the click-to-install
--- rate as installations divided by clicks, the install-to-
--- registration rate as registrations divided by installations,
--- the cost per installation as advertising spend divided by
--- installations, and the cost per registration as advertising
--- spend divided by registrations. Multiply conversion rates
--- by 100, round calculated rates and costs to two decimal
--- places, and protect divisions against zero using NULLIF().
--- Finally, retrieve the reporting view and display one row
--- per unique customer segment identifier, showing its
--- identifier, marketing totals, conversion rates and
--- acquisition costs, ordered from highest to lowest
--- attributed registrations, with CustomerSegment_ID
--- resolving ties.
--- Business question (short): How does marketing performance
--- differ across Midnight Arcade's customer segment identifiers?
--- Task: Create a customer segment performance reporting view.
--- (Summarise marketing results for each unique segment ID.)
-
-USE sweeps_db2;
+-- 7.2.6 One row per audience group
+-- Shows the audience, gender and age for each group.
+IF OBJECT_ID('vw_CustomerSegment_Performance', 'V') IS NOT NULL
+    DROP VIEW vw_CustomerSegment_Performance;
 GO
 
-CREATE OR ALTER VIEW dbo.vw_CustomerSegment_Performance AS
-
-WITH CustomerSegment_Totals AS (
-    SELECT
-        S.CustomerSegment_ID,
-        COUNT(*) AS Total_Observations,
-        SUM(F.Impressions) AS Total_Impressions,
-        SUM(F.Clicks) AS Total_Clicks,
-        SUM(F.Installs) AS Total_Installs,
-        SUM(F.Attributed_Registrations)
-            AS Total_Registrations,
-        ROUND(SUM(F.Ad_Spend), 2) AS Total_Ad_Spend
-    FROM dbo.Fact_Marketing_Staging AS F
-    INNER JOIN dbo.Dim_CustomerSegment_Staging AS S
-        ON F.CustomerSegment_ID = S.CustomerSegment_ID
-    GROUP BY
-        S.CustomerSegment_ID
-)
-
+CREATE VIEW vw_CustomerSegment_Performance AS
 SELECT
     CustomerSegment_ID,
-    Total_Observations,
-    Total_Impressions,
-    Total_Clicks,
-    Total_Installs,
-    Total_Registrations,
-    Total_Ad_Spend,
-
-    ROUND(100.0 * Total_Clicks /
-        NULLIF(Total_Impressions, 0), 2)
-        AS Click_Through_Rate_Percent,
-
-    ROUND(100.0 * Total_Installs /
-        NULLIF(Total_Clicks, 0), 2)
-        AS Click_To_Install_Rate_Percent,
-
-    ROUND(100.0 * Total_Registrations /
-        NULLIF(Total_Installs, 0), 2)
-        AS Install_To_Registration_Rate_Percent,
-
-    ROUND(Total_Ad_Spend /
-        NULLIF(Total_Installs, 0), 2)
-        AS Cost_Per_Install,
-
-    ROUND(Total_Ad_Spend /
-        NULLIF(Total_Registrations, 0), 2)
-        AS Cost_Per_Registration
-
-FROM CustomerSegment_Totals;
+    Behaviour_Segment,
+    Gender,
+    Age_Group,
+    COUNT(*) AS Total_Observations,
+    SUM(Impressions) AS Total_Impressions,
+    SUM(Clicks) AS Total_Clicks,
+    SUM(Installs) AS Total_Installs,
+    SUM(Registrations) AS Total_Registrations,
+    ROUND(SUM(Ad_Spend), 2) AS Total_Ad_Spend,
+    ROUND(100.0 * SUM(Clicks) / NULLIF(SUM(Impressions), 0), 2) AS Click_Through_Rate_Percent,
+    ROUND(100.0 * SUM(Installs) / NULLIF(SUM(Clicks), 0), 2) AS Click_To_Install_Rate_Percent,
+    ROUND(100.0 * SUM(Registrations) / NULLIF(SUM(Installs), 0), 2) AS Install_To_Registration_Rate_Percent,
+    ROUND(SUM(Ad_Spend) / NULLIF(SUM(Installs), 0), 2) AS Cost_Per_Install,
+    ROUND(SUM(Ad_Spend) / NULLIF(SUM(Registrations), 0), 2) AS Cost_Per_Registration
+FROM Marketing_Clean
+GROUP BY
+    CustomerSegment_ID,
+    Behaviour_Segment,
+    Gender,
+    Age_Group;
 GO
 
--- Verify that the reporting view exists.
-SELECT
-    name AS View_Name,
-    type_desc AS Object_Type
-FROM sys.views
-WHERE name = 'vw_CustomerSegment_Performance';
-
--- Verify number of segment identifiers and reconciliation.
-SELECT
-    COUNT(*) AS Segment_ID_Count,
-    SUM(Total_Observations) AS Total_Observations,
-    SUM(Total_Impressions) AS Total_Impressions,
-    SUM(Total_Clicks) AS Total_Clicks,
-    SUM(Total_Installs) AS Total_Installs,
-    SUM(Total_Registrations) AS Total_Registrations,
-    SUM(Total_Ad_Spend) AS Total_Ad_Spend
-FROM dbo.vw_CustomerSegment_Performance;
-
--- Retrieve segment-level reporting results.
-SELECT *
-FROM dbo.vw_CustomerSegment_Performance
-ORDER BY
-    Total_Registrations DESC,
-    CustomerSegment_ID ASC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Shows marketing volume, conversion performance and
-acquisition efficiency separately for each customer
-segment identifier represented in the fact table.
-
-IMPORTANT:
-CustomerSegment_ID is the validated relationship key.
-
-The staging dimension contains 61 distinct IDs,
-but that does not establish 61 business segment
-categories or guarantee all IDs occur in the fact.
-
-This view reports identifier-level performance.
-A descriptive category-level view requires the
-verified segment attribute columns and mapping.
-
-Conversion rates are calculated from segment totals.
-No underlying staging records are modified.
-*/
-
-
--- KERNEL 7.3 — Master Stored Procedure & Execution Control
--- Sublisting 7.3.1 — Create the Analytics Execution Log
--- Task: Create a reusable pipeline execution log.
--- (Keep a diary of every future analytics pipeline run.)
---
--- Business question (full): Can Midnight Arcade create a
--- permanent execution log in sweeps_db2 that records each
--- run of its marketing analytics pipeline, including which
--- process was executed, when it started, when it finished,
--- whether it succeeded or failed, and any relevant error
--- message, so that future stored procedures can be monitored,
--- troubleshot and audited without changing the underlying
--- marketing data?
---
--- Business question (short): Can we track whether each
--- analytics pipeline execution succeeds or fails?
-
-USE sweeps_db2;
+-- 7.2.7 One row per month
+-- For the trend page.
+IF OBJECT_ID('vw_Monthly_Performance', 'V') IS NOT NULL
+    DROP VIEW vw_Monthly_Performance;
 GO
 
-IF OBJECT_ID('dbo.Analytics_Execution_Log', 'U') IS NULL
-BEGIN
-    CREATE TABLE dbo.Analytics_Execution_Log (
-        Execution_ID INT IDENTITY(1,1) PRIMARY KEY,
-        Process_Name VARCHAR(150) NOT NULL,
-        Start_Time DATETIME2(0) NOT NULL
-            DEFAULT SYSDATETIME(),
-        End_Time DATETIME2(0) NULL,
-        Execution_Status VARCHAR(20) NOT NULL
-            DEFAULT 'RUNNING',
-        Error_Message NVARCHAR(4000) NULL
+CREATE VIEW vw_Monthly_Performance AS
+SELECT
+    Year,
+    Month,
+    SUM(Impressions) AS Total_Impressions,
+    SUM(Clicks) AS Total_Clicks,
+    SUM(Installs) AS Total_Installs,
+    SUM(Registrations) AS Total_Registrations,
+    ROUND(SUM(Ad_Spend), 2) AS Total_Ad_Spend,
+    ROUND(100.0 * SUM(Clicks) / NULLIF(SUM(Impressions), 0), 2) AS Click_Through_Rate_Percent,
+    ROUND(100.0 * SUM(Installs) / NULLIF(SUM(Clicks), 0), 2) AS Click_To_Install_Rate_Percent,
+    ROUND(100.0 * SUM(Registrations) / NULLIF(SUM(Installs), 0), 2) AS Install_To_Registration_Rate_Percent,
+    ROUND(SUM(Ad_Spend) / NULLIF(SUM(Installs), 0), 2) AS Cost_Per_Install,
+    ROUND(SUM(Ad_Spend) / NULLIF(SUM(Registrations), 0), 2) AS Cost_Per_Registration
+FROM Marketing_Clean
+GROUP BY
+    Year,
+    Month;
+GO
+
+-- 7.2.8 Check that every view adds up to the same totals
+-- Each view splits the same data in a different way, so all five totals must agree.
+WITH View_Totals AS (
+    SELECT 'Executive' AS View_Name, COUNT(*) AS View_Rows, 1 AS Expected_Rows,
+           SUM(Total_Impressions) AS Impressions, SUM(Total_Clicks) AS Clicks, SUM(Total_Installs) AS Installs,
+           SUM(Total_Registrations) AS Registrations, SUM(Total_Ad_Spend) AS Ad_Spend
+    FROM vw_Executive_KPIs
+    UNION ALL
+    SELECT 'Campaign', COUNT(*), 15,
+           SUM(Total_Impressions), SUM(Total_Clicks), SUM(Total_Installs),
+           SUM(Total_Registrations), SUM(Total_Ad_Spend)
+    FROM vw_Campaign_Performance
+    UNION ALL
+    SELECT 'Channel', COUNT(*), 4,
+           SUM(Total_Impressions), SUM(Total_Clicks), SUM(Total_Installs),
+           SUM(Total_Registrations), SUM(Total_Ad_Spend)
+    FROM vw_Channel_Performance
+    UNION ALL
+    SELECT 'City', COUNT(*), 5,
+           SUM(Total_Impressions), SUM(Total_Clicks), SUM(Total_Installs),
+           SUM(Total_Registrations), SUM(Total_Ad_Spend)
+    FROM vw_Geography_Performance
+    UNION ALL
+    SELECT 'Platform', COUNT(*), 2,
+           SUM(Total_Impressions), SUM(Total_Clicks), SUM(Total_Installs),
+           SUM(Total_Registrations), SUM(Total_Ad_Spend)
+    FROM vw_Platform_Performance
+    UNION ALL
+    SELECT 'Segment', COUNT(*), 60,
+           SUM(Total_Impressions), SUM(Total_Clicks), SUM(Total_Installs),
+           SUM(Total_Registrations), SUM(Total_Ad_Spend)
+    FROM vw_CustomerSegment_Performance
+    UNION ALL
+    SELECT 'Month', COUNT(*), 12,
+           SUM(Total_Impressions), SUM(Total_Clicks), SUM(Total_Installs),
+           SUM(Total_Registrations), SUM(Total_Ad_Spend)
+    FROM vw_Monthly_Performance
+)
+SELECT
+    t.View_Name,
+    t.View_Rows,
+    t.Expected_Rows,
+    t.Impressions,
+    t.Clicks,
+    t.Installs,
+    t.Registrations,
+    t.Ad_Spend,
+    CASE
+        WHEN t.View_Rows = t.Expected_Rows
+         AND t.Impressions = e.Total_Impressions
+         AND t.Clicks = e.Total_Clicks
+         AND t.Installs = e.Total_Installs
+         AND t.Registrations = e.Total_Registrations
+         AND t.Ad_Spend = e.Total_Ad_Spend THEN 'PASS'
+        ELSE 'FAIL'
+    END AS Result
+FROM View_Totals AS t
+CROSS JOIN vw_Executive_KPIs AS e;
+
+-- FINDING: All 7 say PASS.
+
+
+-- ------------------------------------------------------------
+-- 7.3 STORED PROCEDURE
+-- ------------------------------------------------------------
+
+-- 7.3.1 Make a log table
+-- Keeps a diary: when the report ran, and whether it worked. It's only made once, so the diary isn't wiped.
+-- Status is RUNNING, SUCCESS or FAILED. A line stuck on RUNNING means the report never finished.
+IF OBJECT_ID('Analytics_Execution_Log', 'U') IS NULL
+    CREATE TABLE Analytics_Execution_Log (
+        Execution_ID     INT IDENTITY(1,1) PRIMARY KEY,
+        Process_Name     VARCHAR(150),
+        Start_Time       DATETIME,
+        End_Time         DATETIME,
+        Execution_Status VARCHAR(20),
+        Error_Message    NVARCHAR(4000)
     );
-END;
 GO
 
--- Verify the execution log exists.
-SELECT
-    TABLE_NAME AS Table_Name,
-    TABLE_TYPE AS Object_Type
-FROM INFORMATION_SCHEMA.TABLES
-WHERE TABLE_SCHEMA = 'dbo'
-  AND TABLE_NAME = 'Analytics_Execution_Log';
-
--- Verify its columns and data types.
-SELECT
-    COLUMN_NAME,
-    DATA_TYPE,
-    IS_NULLABLE
-FROM INFORMATION_SCHEMA.COLUMNS
-WHERE TABLE_SCHEMA = 'dbo'
-  AND TABLE_NAME = 'Analytics_Execution_Log'
-ORDER BY ORDINAL_POSITION;
-
--- Check existing execution records.
-SELECT *
-FROM dbo.Analytics_Execution_Log;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-The table will record when analytics processes
-run, how they finish, and why they might fail.
-
-IMPORTANT:
-This sublisting creates the log structure only.
-It does not execute the analytics pipeline or
-insert any fabricated execution records.
-
-IF OBJECT_ID prevents recreating an existing
-table and accidentally losing prior log entries.
-
-Future stored procedures will write log records.
-*/
-
-
--- KERNEL 7.3 — Master Stored Procedure & Execution Control
--- Sublisting 7.3.2 — Create the Master Reporting Execution Procedure
--- Task: Create and test a reusable reporting control procedure.
--- (Run reporting checks and record whether they work.)
---
--- Business question (full): Can Midnight Arcade create a
--- reusable stored procedure named dbo.usp_Run_Analytics_Reporting
--- that records the start of a reporting execution in
--- dbo.Analytics_Execution_Log, checks that all six reporting
--- views exist, retrieves the executive KPI report, and records
--- whether the execution succeeded or failed, including its
--- finish time and any SQL Server error message?
---
--- Business question (short): Can one stored procedure
--- execute and monitor our reporting checks?
-
-USE sweeps_db2;
+-- 7.3.2 Make the procedure
+-- A stored procedure is a saved button. One word runs the whole report.
+-- TRY does the work. If anything breaks, CATCH writes the reason in the log and passes the error on.
+IF OBJECT_ID('usp_Run_Analytics_Reporting', 'P') IS NOT NULL
+    DROP PROCEDURE usp_Run_Analytics_Reporting;
 GO
 
-CREATE OR ALTER PROCEDURE dbo.usp_Run_Analytics_Reporting
-AS
+CREATE PROCEDURE usp_Run_Analytics_Reporting AS
 BEGIN
-    SET NOCOUNT ON;
-
     DECLARE @Execution_ID INT;
 
     BEGIN TRY
+        -- Write in the log that the report has started
+        INSERT INTO Analytics_Execution_Log (Process_Name, Start_Time, Execution_Status)
+        VALUES ('Analytics Reporting', GETDATE(), 'RUNNING');
 
-        INSERT INTO dbo.Analytics_Execution_Log
-            (Process_Name, Execution_Status)
-        VALUES
-            ('Analytics Reporting', 'RUNNING');
-
+        -- Remember the number of this log line, so we can update it later
         SET @Execution_ID = SCOPE_IDENTITY();
 
-        -- Verify that all six reporting views exist.
-        IF (
-            SELECT COUNT(*)
+        -- Stop if any of the seven views is missing
+        IF (SELECT COUNT(*)
             FROM sys.views
-            WHERE schema_id = SCHEMA_ID('dbo')
-              AND name IN (
-                  'vw_Executive_KPIs',
-                  'vw_Campaign_Performance',
-                  'vw_Channel_Performance',
-                  'vw_Geography_Performance',
-                  'vw_Platform_Performance',
-                  'vw_CustomerSegment_Performance'
-              )
-        ) <> 6
+            WHERE name IN ('vw_Executive_KPIs', 'vw_Campaign_Performance', 'vw_Channel_Performance',
+                       'vw_Geography_Performance', 'vw_Platform_Performance',
+                       'vw_CustomerSegment_Performance', 'vw_Monthly_Performance')) <> 7
         BEGIN
             THROW 51001, 'One or more reporting views are missing.', 1;
         END;
 
-        -- Retrieve the executive KPI report.
-        SELECT *
-        FROM dbo.vw_Executive_KPIs;
+        -- Report 1: the whole business
+        SELECT * FROM vw_Executive_KPIs;
 
-        -- Record successful execution.
-        UPDATE dbo.Analytics_Execution_Log
-        SET
-            End_Time = SYSDATETIME(),
+        -- Report 2: channels, cheapest first
+        SELECT * FROM vw_Channel_Performance ORDER BY Cost_Per_Install;
+
+        -- Report 3: campaigns, most installs first
+        SELECT * FROM vw_Campaign_Performance ORDER BY Total_Installs DESC;
+
+        -- Everything worked, so change RUNNING to SUCCESS
+        UPDATE Analytics_Execution_Log
+        SET End_Time = GETDATE(),
             Execution_Status = 'SUCCESS'
         WHERE Execution_ID = @Execution_ID;
-
     END TRY
-
     BEGIN CATCH
+        -- Something broke, so change RUNNING to FAILED and save the reason
+        UPDATE Analytics_Execution_Log
+        SET End_Time = GETDATE(),
+            Execution_Status = 'FAILED',
+            Error_Message = ERROR_MESSAGE()
+        WHERE Execution_ID = @Execution_ID;
 
-        -- Record the failure before raising the error.
-        IF @Execution_ID IS NOT NULL
-        BEGIN
-            UPDATE dbo.Analytics_Execution_Log
-            SET
-                End_Time = SYSDATETIME(),
-                Execution_Status = 'FAILED',
-                Error_Message = ERROR_MESSAGE()
-            WHERE Execution_ID = @Execution_ID;
-        END;
-
+        -- Pass the error on, so whoever ran the report sees it too
         THROW;
-
     END CATCH;
-END;
+END
 GO
 
--- Verify the stored procedure exists.
-SELECT
-    name AS Procedure_Name,
-    type_desc AS Object_Type
-FROM sys.procedures
-WHERE name = 'usp_Run_Analytics_Reporting'
-  AND schema_id = SCHEMA_ID('dbo');
-
--- Execute the reporting procedure.
-EXEC dbo.usp_Run_Analytics_Reporting;
-
--- Verify the latest execution log.
-SELECT TOP (5)
-    Execution_ID,
-    Process_Name,
-    Start_Time,
-    End_Time,
-    Execution_Status,
-    Error_Message
-FROM dbo.Analytics_Execution_Log
-ORDER BY Execution_ID DESC;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-The execution log shows whether a reporting run
-completed successfully or encountered an error.
-
-IMPORTANT:
-This procedure checks reporting-view availability
-and retrieves executive KPIs.
-
-It does NOT reload source files, clean data,
-or refresh underlying staging tables.
-
-The failure handler can log errors after the
-initial RUNNING record has been inserted.
-*/
-
-
--- KERNEL 7.3 — Master Stored Procedure & Execution Control
--- Sublisting 7.3.3 — Verify Repeatable Execution and Logging
--- Task: Test repeated executions, log accuracy and KPI stability.
--- (Run the same report twice and check its diary.)
---
--- Business question (full): Can Midnight Arcade execute
--- dbo.usp_Run_Analytics_Reporting multiple times without
--- recreating reporting objects or modifying marketing data,
--- and verify that every execution generates a unique log
--- entry marked SUCCESS, with a recorded start time, finish
--- time and no error message, while the executive KPIs
--- remain unchanged?
---
--- Business question (short): Can our reporting procedure
--- run repeatedly and maintain an accurate execution history?
-
-USE sweeps_db2;
+-- 7.3.3 Run it twice
+-- This is the one line the business would use. Running it twice adds two log lines and changes no numbers.
+EXEC usp_Run_Analytics_Reporting;
+EXEC usp_Run_Analytics_Reporting;
 GO
 
--- FIRST: Execute the existing procedure twice.
-EXEC dbo.usp_Run_Analytics_Reporting;
-EXEC dbo.usp_Run_Analytics_Reporting;
-
--- SECOND: Inspect the latest execution records.
-SELECT TOP (5)
-    Execution_ID,
-    Process_Name,
-    Start_Time,
-    End_Time,
-    Execution_Status,
-    Error_Message
-FROM dbo.Analytics_Execution_Log
-ORDER BY Execution_ID DESC;
-
--- Verify all recorded reporting executions.
-SELECT
-    COUNT(*) AS Total_Executions,
-    COUNT(DISTINCT Execution_ID) AS Unique_Executions,
-    SUM(CASE WHEN Execution_Status = 'SUCCESS'
-             THEN 1 ELSE 0 END) AS Successful_Executions,
-    SUM(CASE WHEN Execution_Status = 'FAILED'
-             THEN 1 ELSE 0 END) AS Failed_Executions,
-    SUM(CASE WHEN End_Time IS NULL
-                  OR End_Time < Start_Time
-                  OR Execution_Status <> 'SUCCESS'
-                  OR Error_Message IS NOT NULL
-             THEN 1 ELSE 0 END) AS Invalid_Execution_Records
-FROM dbo.Analytics_Execution_Log
-WHERE Process_Name = 'Analytics Reporting';
-
--- FINALLY: Verify the original KPI baseline.
-SELECT
-    Total_Observations,
-    Total_Impressions,
-    Total_Clicks,
-    Total_Installs,
-    Total_Registrations,
-    Total_Ad_Spend
-FROM dbo.vw_Executive_KPIs;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Repeated reporting executions should create
-separate log entries without changing KPI values.
-
-IMPORTANT:
-The procedure is intentionally executed twice,
-so two additional log records are expected.
-
-This verifies repeatability and successful logging.
-It does not yet test the error-handling path.
-*/
-
-
-
--- KERNEL 7.3 — Master Stored Procedure & Execution Control
--- Sublisting 7.3.4 — Test Failure Handling and Recovery
--- Task: Simulate a failure, verify logging, and retest success.
--- (Make sure our reporting system can record problems.)
---
--- Business question (full): Can Midnight Arcade safely
--- simulate a reporting failure inside
--- dbo.usp_Run_Analytics_Reporting, verify that the
--- execution log records a FAILED status with its finish
--- time and error message, and then execute the reporting
--- procedure successfully again without changing the
--- underlying marketing data or reporting views?
---
--- Business question (short): Does our reporting procedure
--- correctly record failures and recover on the next execution?
-
-USE sweeps_db2;
+-- 7.3.4 Make a separate procedure that always fails
+-- It uses the same log steps, so we can test the error part without putting a test switch in the real one.
+IF OBJECT_ID('usp_Test_Error_Log', 'P') IS NOT NULL
+    DROP PROCEDURE usp_Test_Error_Log;
 GO
 
-CREATE OR ALTER PROCEDURE dbo.usp_Run_Analytics_Reporting
-    @Simulate_Failure BIT = 0
-AS
+CREATE PROCEDURE usp_Test_Error_Log AS
 BEGIN
-    SET NOCOUNT ON;
-
     DECLARE @Execution_ID INT;
 
     BEGIN TRY
+        -- Write in the log that the report has started
+        INSERT INTO Analytics_Execution_Log (Process_Name, Start_Time, Execution_Status)
+        VALUES ('Error Test', GETDATE(), 'RUNNING');
 
-        INSERT INTO dbo.Analytics_Execution_Log
-            (Process_Name, Execution_Status)
-        VALUES
-            ('Analytics Reporting', 'RUNNING');
-
+        -- Remember the number of this log line, so we can update it later
         SET @Execution_ID = SCOPE_IDENTITY();
 
-        -- Verify all six reporting views exist.
-        IF (
-            SELECT COUNT(*)
-            FROM sys.views
-            WHERE schema_id = SCHEMA_ID('dbo')
-              AND name IN (
-                  'vw_Executive_KPIs',
-                  'vw_Campaign_Performance',
-                  'vw_Channel_Performance',
-                  'vw_Geography_Performance',
-                  'vw_Platform_Performance',
-                  'vw_CustomerSegment_Performance'
-              )
-        ) <> 6
-        BEGIN
-            THROW 51001, 'One or more reporting views are missing.', 1;
-        END;
+        -- Break it on purpose
+        SELECT 1/0 AS Broken_On_Purpose;
 
-        -- Controlled failure for testing only.
-        IF @Simulate_Failure = 1
-        BEGIN
-            THROW 51002, 'TEST ONLY: simulated reporting failure.', 1;
-        END;
-
-        -- Execute the normal reporting query.
-        SELECT *
-        FROM dbo.vw_Executive_KPIs;
-
-        UPDATE dbo.Analytics_Execution_Log
-        SET
-            End_Time = SYSDATETIME(),
+        -- Everything worked, so change RUNNING to SUCCESS
+        UPDATE Analytics_Execution_Log
+        SET End_Time = GETDATE(),
             Execution_Status = 'SUCCESS'
         WHERE Execution_ID = @Execution_ID;
-
     END TRY
-
     BEGIN CATCH
+        -- Something broke, so change RUNNING to FAILED and save the reason
+        UPDATE Analytics_Execution_Log
+        SET End_Time = GETDATE(),
+            Execution_Status = 'FAILED',
+            Error_Message = ERROR_MESSAGE()
+        WHERE Execution_ID = @Execution_ID;
 
-        IF @Execution_ID IS NOT NULL
-        BEGIN
-            UPDATE dbo.Analytics_Execution_Log
-            SET
-                End_Time = SYSDATETIME(),
-                Execution_Status = 'FAILED',
-                Error_Message = ERROR_MESSAGE()
-            WHERE Execution_ID = @Execution_ID;
-        END;
-
+        -- Pass the error on, so whoever ran the report sees it too
         THROW;
-
     END CATCH;
-END;
+END
 GO
 
--- FIRST: Deliberately simulate one failure.
+-- 7.3.5 Run the failing one, then delete it
+-- The error it passes on is caught here and shown as a table, so the script can keep going.
 BEGIN TRY
-    EXEC dbo.usp_Run_Analytics_Reporting
-        @Simulate_Failure = 1;
+    EXEC usp_Test_Error_Log;
 END TRY
 BEGIN CATCH
-    SELECT
-        ERROR_NUMBER() AS Test_Error_Number,
-        ERROR_MESSAGE() AS Test_Error_Message;
+    SELECT ERROR_NUMBER() AS Error_Number,
+           ERROR_MESSAGE() AS Error_Message;
 END CATCH;
 
--- SECOND: Confirm the next execution succeeds.
-EXEC dbo.usp_Run_Analytics_Reporting
-    @Simulate_Failure = 0;
+DROP PROCEDURE usp_Test_Error_Log;
+GO
 
--- FINALLY: Inspect the execution history.
-SELECT TOP (5)
+-- FINDING: Error 8134, "Divide by zero error encountered."
+
+-- 7.3.6 Read the log
+-- Newest first. It should say FAILED (the test), then SUCCESS and SUCCESS (the two real runs).
+SELECT TOP 3
     Execution_ID,
     Process_Name,
     Start_Time,
     End_Time,
     Execution_Status,
     Error_Message
-FROM dbo.Analytics_Execution_Log
+FROM Analytics_Execution_Log
 ORDER BY Execution_ID DESC;
 
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-The execution log should record a controlled
-failure followed by a successful recovery.
-
-IMPORTANT:
-The simulated error is intentional.
-
-The reporting views and marketing data remain
-unchanged.
-
-The stored procedure is altered to accept an
-optional test parameter, defaulting to zero.
-
-The simulation parameter should be removed
-before production deployment.
-*/
-
-
--- KERNEL 7.3 — Master Stored Procedure & Execution Control
--- Sublisting 7.3.5 — Finalise the Production Reporting Procedure
--- Task: Remove testing functionality and verify normal execution.
--- (Keep the safety checks, but remove the pretend-error switch.)
---
--- Business question (full): Can Midnight Arcade finalise
--- dbo.usp_Run_Analytics_Reporting for production by removing
--- its temporary failure-simulation parameter, retaining checks
--- for all six reporting views, preserving automatic execution
--- logging and error handling, and verifying that the final
--- procedure runs successfully without modifying the
--- underlying marketing data?
---
--- Business question (short): Is our master reporting
--- procedure ready for normal production execution?
-
-USE sweeps_db2;
-GO
-
-CREATE OR ALTER PROCEDURE dbo.usp_Run_Analytics_Reporting
-AS
-BEGIN
-    SET NOCOUNT ON;
-
-    DECLARE @Execution_ID INT;
-
-    BEGIN TRY
-
-        -- Record the start of the reporting run.
-        INSERT INTO dbo.Analytics_Execution_Log
-            (Process_Name, Execution_Status)
-        VALUES
-            ('Analytics Reporting', 'RUNNING');
-
-        SET @Execution_ID = SCOPE_IDENTITY();
-
-        -- Check that all six reporting views exist.
-        IF (
-            SELECT COUNT(*)
-            FROM sys.views
-            WHERE schema_id = SCHEMA_ID('dbo')
-              AND name IN (
-                  'vw_Executive_KPIs',
-                  'vw_Campaign_Performance',
-                  'vw_Channel_Performance',
-                  'vw_Geography_Performance',
-                  'vw_Platform_Performance',
-                  'vw_CustomerSegment_Performance'
-              )
-        ) <> 6
-        BEGIN
-            THROW 51001, 'One or more reporting views are missing.', 1;
-        END;
-
-        -- Retrieve the executive reporting KPIs.
-        SELECT *
-        FROM dbo.vw_Executive_KPIs;
-
-        -- Record successful completion.
-        UPDATE dbo.Analytics_Execution_Log
-        SET
-            End_Time = SYSDATETIME(),
-            Execution_Status = 'SUCCESS'
-        WHERE Execution_ID = @Execution_ID;
-
-    END TRY
-
-    BEGIN CATCH
-
-        -- Record the error before raising it.
-        IF @Execution_ID IS NOT NULL
-        BEGIN
-            UPDATE dbo.Analytics_Execution_Log
-            SET
-                End_Time = SYSDATETIME(),
-                Execution_Status = 'FAILED',
-                Error_Message = ERROR_MESSAGE()
-            WHERE Execution_ID = @Execution_ID;
-        END;
-
-        THROW;
-
-    END CATCH;
-END;
-GO
-
--- Verify the procedure has no input parameters.
+-- 7.3.7 Check the log itself
+-- Bad_Lines counts lines that never finished, or finished before they started. It should be 0.
 SELECT
-    P.name AS Procedure_Name,
-    COUNT(PR.parameter_id) AS Parameter_Count
-FROM sys.procedures AS P
-LEFT JOIN sys.parameters AS PR
-    ON P.object_id = PR.object_id
-WHERE P.name = 'usp_Run_Analytics_Reporting'
-  AND P.schema_id = SCHEMA_ID('dbo')
-GROUP BY P.name;
+    COUNT(*) AS Total_Runs,
+    SUM(CASE WHEN Execution_Status = 'SUCCESS' THEN 1 ELSE 0 END) AS Good_Runs,
+    SUM(CASE WHEN Execution_Status = 'FAILED' THEN 1 ELSE 0 END) AS Failed_Runs,
+    SUM(CASE WHEN Execution_Status = 'RUNNING' OR End_Time IS NULL OR End_Time < Start_Time
+             THEN 1 ELSE 0 END) AS Bad_Lines
+FROM Analytics_Execution_Log;
 
--- Execute the final reporting procedure.
-EXEC dbo.usp_Run_Analytics_Reporting;
 
--- Verify the latest execution result.
-SELECT TOP (1)
-    Execution_ID,
-    Process_Name,
-    Start_Time,
-    End_Time,
-    Execution_Status,
-    Error_Message
-FROM dbo.Analytics_Execution_Log
-ORDER BY Execution_ID DESC;
+-- ------------------------------------------------------------
+-- 7.4 THE FINAL RESULTS
+-- ------------------------------------------------------------
 
--- Verify that executive KPIs remain unchanged.
+-- 7.4.1 The headline numbers, checked against the README
+-- PASS means this file, the README and the Power BI all agree.
 SELECT
-    Total_Observations,
-    Total_Impressions,
-    Total_Clicks,
-    Total_Installs,
-    Total_Registrations,
-    Total_Ad_Spend
-FROM dbo.vw_Executive_KPIs;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-The master reporting procedure can run normally,
-verify the reporting views, and record its outcome.
-
-IMPORTANT:
-The test-failure parameter is removed.
-
-Execution logging and TRY/CATCH remain active.
-
-This is a reporting-control procedure, not a
-complete source-ingestion or ETL pipeline.
-
-Marketing staging tables are not modified.
-*/
-
-
-
-
--- KERNEL 7.4 — Final Business Results Display
--- Sublisting 7.4.1 — Executive Marketing Results Display
--- Task: Display and verify the final FY2026 executive KPIs.
--- (Show the business its final marketing report.)
---
--- Business question (full): Can Midnight Arcade retrieve
--- its final FY2026 executive marketing performance from
--- the certified reporting view, displaying total observations,
--- impressions, clicks, installations, registrations,
--- advertising expenditure, conversion rates and acquisition
--- costs in one consolidated business report?
---
--- Business question (short): What were Midnight Arcade's
--- overall marketing results in FY2026?
-
-USE sweeps_db2;
-GO
-
-SELECT
-    Total_Observations,
-    Total_Impressions,
-    Total_Clicks,
-    Total_Installs,
-    Total_Registrations,
-    Total_Ad_Spend,
-    Click_Through_Rate_Percent,
-    Click_To_Install_Rate_Percent,
-    Install_To_Registration_Rate_Percent,
-    Cost_Per_Install,
-    Cost_Per_Registration,
-
+    *,
     CASE
-        WHEN Total_Observations = 10000
-         AND Total_Impressions = 2085345
-         AND Total_Clicks = 46786
-         AND Total_Installs = 7887
-         AND Total_Registrations = 5652
-         AND Total_Ad_Spend = 33450.00
-        THEN 'PASS'
-        ELSE 'REVIEW'
-    END AS Executive_Reporting_Status
+        WHEN Total_Impressions = 2085345 AND Total_Clicks = 46786
+         AND Total_Installs = 7887 AND Total_Registrations = 5652
+         AND Total_Ad_Spend = 33450 THEN 'PASS'
+        ELSE 'FAIL'
+    END AS Matches_README
+FROM vw_Executive_KPIs;
 
-FROM dbo.vw_Executive_KPIs;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Displays the final FY2026 marketing funnel,
-advertising expenditure, conversion rates
-and acquisition costs in one executive report.
-
-IMPORTANT:
-The CASE statement checks against the verified
-FY2026 baseline, not a universal KPI target.
-
-This query reads the existing reporting view.
-It does not create or modify any data.
-*/
-
-
-
--- KERNEL 7.4 — Final Business Results Display
--- Sublisting 7.4.2 — Campaign & Channel Detailed Results
--- Task: Display campaign/channel results and verify reconciliation.
--- (Compare marketing performance at two reporting levels.)
---
--- Business question (full): Can Midnight Arcade retrieve its
--- final FY2026 campaign-level and marketing channel-level
--- performance from the existing certified reporting views,
--- display each campaign's and channel's installations,
--- registrations, advertising expenditure, click-through rate,
--- click-to-install rate, cost per installation and cost per
--- registration, rank the results by total installations,
--- and verify that both reporting levels reconcile with
--- the overall executive KPI totals?
---
--- Business question (short): Which campaigns and marketing
--- channels performed best, and do their combined results
--- match the executive report?
-
-USE sweeps_db2;
-GO
-
--- FIRST: Final campaign performance report.
-SELECT
-    Campaign_ID,
-    Campaign_Name,
-    Marketing_Channel,
-    Total_Installs,
-    Total_Registrations,
-    Total_Ad_Spend,
-    Click_Through_Rate_Percent,
-    Click_To_Install_Rate_Percent,
-    Cost_Per_Install,
-    Cost_Per_Registration
-FROM dbo.vw_Campaign_Performance
-ORDER BY
-    Total_Installs DESC,
-    Campaign_ID ASC;
-
--- SECOND: Final channel performance report.
-SELECT
-    Marketing_Channel,
-    Total_Campaigns,
-    Total_Installs,
-    Total_Registrations,
-    Total_Ad_Spend,
-    Click_Through_Rate_Percent,
-    Click_To_Install_Rate_Percent,
-    Cost_Per_Install,
-    Cost_Per_Registration
-FROM dbo.vw_Channel_Performance
-ORDER BY
-    Total_Installs DESC,
-    Marketing_Channel ASC;
-
--- FINALLY: Reconcile both reports with executive KPIs.
-;WITH Reporting_Totals AS (
+-- 7.4.2 The winners: most installs and cheapest installs
+-- Three campaigns from each list, stacked with UNION ALL.
+WITH Ranked_Campaigns AS (
     SELECT
-        'Campaign' AS Reporting_Level,
-        SUM(Total_Installs) AS Total_Installs,
-        SUM(Total_Registrations) AS Total_Registrations,
-        SUM(Total_Ad_Spend) AS Total_Ad_Spend
-    FROM dbo.vw_Campaign_Performance
-
-    UNION ALL
-
-    SELECT
-        'Channel' AS Reporting_Level,
-        SUM(Total_Installs) AS Total_Installs,
-        SUM(Total_Registrations) AS Total_Registrations,
-        SUM(Total_Ad_Spend) AS Total_Ad_Spend
-    FROM dbo.vw_Channel_Performance
-)
-
-SELECT
-    R.Reporting_Level,
-    R.Total_Installs,
-    R.Total_Registrations,
-    R.Total_Ad_Spend,
-
-    CASE
-        WHEN R.Total_Installs = E.Total_Installs
-         AND R.Total_Registrations = E.Total_Registrations
-         AND R.Total_Ad_Spend = E.Total_Ad_Spend
-        THEN 'PASS'
-        ELSE 'REVIEW'
-    END AS Reconciliation_Status
-
-FROM Reporting_Totals AS R
-CROSS JOIN dbo.vw_Executive_KPIs AS E;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-The first report ranks individual campaigns.
-The second compares the four marketing channels.
-The final result checks both against the
-executive reporting baseline.
-
-IMPORTANT:
-Campaign and channel conversion rates should
-not be added together or averaged to reconcile.
-
-Only their underlying additive totals are
-reconciled against executive KPIs.
-
-No marketing data or reporting views are modified.
-*/
-
--- KERNEL 7.4 — Final Business Results Display
--- Sublisting 7.4.3 — Geography, Platform & Customer Segment Results
--- Task: Display three reporting levels and verify reconciliation.
--- (Compare markets, devices and customer segments.)
---
--- Business question (full): Can Midnight Arcade retrieve
--- its final FY2026 marketing performance separately by
--- Australian geography, mobile platform and customer segment
--- identifier from the existing SQL reporting views; display
--- installations, registrations, advertising expenditure and
--- acquisition costs; rank each reporting group by performance;
--- and verify that all three reporting levels reconcile with
--- the executive KPI baseline?
---
--- Business question (short): Which cities, platforms and
--- customer segment IDs perform best, and do their results
--- reconcile with the executive report?
-
-USE sweeps_db2;
-GO
-
--- FIRST: Geography performance.
-SELECT
-    City,
-    Region,
-    Total_Installs,
-    Total_Registrations,
-    Total_Ad_Spend,
-    Cost_Per_Install,
-    Cost_Per_Registration
-FROM dbo.vw_Geography_Performance
-ORDER BY Total_Installs DESC, Country_ID ASC;
-
--- SECOND: Platform performance.
-SELECT
-    Platform_Name,
-    Total_Installs,
-    Total_Registrations,
-    Total_Ad_Spend,
-    Cost_Per_Install,
-    Cost_Per_Registration
-FROM dbo.vw_Platform_Performance
-ORDER BY Total_Installs DESC, Platform_ID ASC;
-
--- THIRD: Customer segment performance.
-SELECT
-    CustomerSegment_ID,
-    Total_Installs,
-    Total_Registrations,
-    Total_Ad_Spend,
-    Cost_Per_Install,
-    Cost_Per_Registration
-FROM dbo.vw_CustomerSegment_Performance
-ORDER BY Total_Registrations DESC, CustomerSegment_ID ASC;
-
--- FINALLY: Reconcile each reporting level.
-;WITH Reporting_Totals AS (
-    SELECT
-        'Geography' AS Reporting_Level,
-        COUNT(*) AS Reporting_Rows,
-        SUM(Total_Installs) AS Total_Installs,
-        SUM(Total_Registrations) AS Total_Registrations,
-        SUM(Total_Ad_Spend) AS Total_Ad_Spend
-    FROM dbo.vw_Geography_Performance
-
-    UNION ALL
-
-    SELECT
-        'Platform',
-        COUNT(*),
-        SUM(Total_Installs),
-        SUM(Total_Registrations),
-        SUM(Total_Ad_Spend)
-    FROM dbo.vw_Platform_Performance
-
-    UNION ALL
-
-    SELECT
-        'Customer Segment',
-        COUNT(*),
-        SUM(Total_Installs),
-        SUM(Total_Registrations),
-        SUM(Total_Ad_Spend)
-    FROM dbo.vw_CustomerSegment_Performance
-)
-
-SELECT
-    R.Reporting_Level,
-    R.Reporting_Rows,
-    R.Total_Installs,
-    R.Total_Registrations,
-    R.Total_Ad_Spend,
-    CASE
-        WHEN R.Total_Installs = E.Total_Installs
-         AND R.Total_Registrations = E.Total_Registrations
-         AND R.Total_Ad_Spend = E.Total_Ad_Spend
-        THEN 'PASS'
-        ELSE 'REVIEW'
-    END AS Reconciliation_Status
-FROM Reporting_Totals AS R
-CROSS JOIN dbo.vw_Executive_KPIs AS E;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-The three reports compare marketing performance
-by geography, platform and segment identifier.
-
-The final table verifies that each reporting
-level agrees with the executive baseline.
-
-IMPORTANT:
-The 60 customer segment IDs are not necessarily
-60 distinct business-facing audience categories.
-
-No staging data or reporting views are modified.
-*/
-
-
-
--- KERNEL 7.4 — Final Business Results Display
--- Sublisting 7.4.5 — Final Marketing Performance Highlights
--- Task: Identify the top campaigns by volume and cost efficiency.
--- (Find which campaigns bring the most installs for the money.)
---
--- Business question (full): Can Midnight Arcade retrieve its
--- three highest-performing campaigns by total installations,
--- identify the three most cost-efficient campaigns using cost
--- per installation while excluding campaigns with zero
--- installations, and present these results as a final business
--- performance summary to support future marketing budget decisions?
---
--- Business question (short): Which campaigns deliver the most
--- installations, and which acquire installations at the lowest cost?
-
-USE sweeps_db2;
-GO
-
-;WITH Installation_Ranking AS (
-    SELECT
-        Campaign_ID,
         Campaign_Name,
         Marketing_Channel,
         Total_Installs,
-        Total_Registrations,
-        Total_Ad_Spend,
         Cost_Per_Install,
-        ROW_NUMBER() OVER (
-            ORDER BY Total_Installs DESC, Campaign_ID ASC
-        ) AS Performance_Rank
-    FROM dbo.vw_Campaign_Performance
-),
-
-Cost_Efficiency_Ranking AS (
-    SELECT
-        Campaign_ID,
-        Campaign_Name,
-        Marketing_Channel,
-        Total_Installs,
-        Total_Registrations,
-        Total_Ad_Spend,
-        Cost_Per_Install,
-        ROW_NUMBER() OVER (
-            ORDER BY Cost_Per_Install ASC, Campaign_ID ASC
-        ) AS Performance_Rank
-    FROM dbo.vw_Campaign_Performance
+        RANK() OVER (ORDER BY Total_Installs DESC) AS Install_Rank,
+        RANK() OVER (ORDER BY Cost_Per_Install ASC) AS Cost_Rank
+    FROM vw_Campaign_Performance
     WHERE Total_Installs > 0
-),
-
-Final_Highlights AS (
-    SELECT
-        'Highest Installations' AS Performance_Category,
-        Performance_Rank,
-        Campaign_ID,
-        Campaign_Name,
-        Marketing_Channel,
-        Total_Installs,
-        Total_Registrations,
-        Total_Ad_Spend,
-        Cost_Per_Install
-    FROM Installation_Ranking
-    WHERE Performance_Rank <= 3
-
-    UNION ALL
-
-    SELECT
-        'Lowest Cost Per Install',
-        Performance_Rank,
-        Campaign_ID,
-        Campaign_Name,
-        Marketing_Channel,
-        Total_Installs,
-        Total_Registrations,
-        Total_Ad_Spend,
-        Cost_Per_Install
-    FROM Cost_Efficiency_Ranking
-    WHERE Performance_Rank <= 3
 )
+SELECT 'Most Installs' AS List_Name, Install_Rank AS Place, Campaign_Name, Marketing_Channel, Total_Installs, Cost_Per_Install
+FROM Ranked_Campaigns
+WHERE Install_Rank <= 3
+UNION ALL
+SELECT 'Cheapest Installs', Cost_Rank, Campaign_Name, Marketing_Channel, Total_Installs, Cost_Per_Install
+FROM Ranked_Campaigns
+WHERE Cost_Rank <= 3
+ORDER BY List_Name, Place;
 
-SELECT *
-FROM Final_Highlights
-ORDER BY
-    Performance_Category,
-    Performance_Rank;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-The first category identifies campaigns that
-generate the greatest installation volume.
-
-The second identifies campaigns that acquire
-installations at the lowest average cost.
-
-IMPORTANT:
-A campaign may appear in both categories.
-
-ROW_NUMBER assigns exactly three campaigns
-to each category and resolves ties using Campaign_ID.
-
-Zero-install campaigns are excluded from
-cost efficiency ranking because their
-cost per install is undefined.
-
-These rankings alone do not establish which
-campaign should receive additional budget.
-*/
+-- FINDING: Google Visitor Retarget is the only campaign on both lists.
+--          Perth Creator Collab is cheap (A$2.32) but small (98 installs), so test it with more money before trusting it.
 
 
--- KERNEL 7.5 — Final Export Package
--- 7.5.1 — Final Reporting Object Inventory
--- Business question: Do all six reporting views
--- required for handover exist in sweeps_db2?
--- (Check that nothing is missing.)
+-- ------------------------------------------------------------
+-- 7.5 EXPORT
+-- ------------------------------------------------------------
 
-USE sweeps_db2;
-GO
+-- 7.5.1 Is everything there?
+-- Lists the seven views, the procedure and the log table. All nine should be here before you hand the work over.
+SELECT name AS Object_Name, type_desc AS Object_Type, create_date AS Created
+FROM sys.objects
+WHERE name IN ('vw_Executive_KPIs', 'vw_Campaign_Performance', 'vw_Channel_Performance',
+               'vw_Geography_Performance', 'vw_Platform_Performance',
+               'vw_CustomerSegment_Performance', 'vw_Monthly_Performance',
+               'usp_Run_Analytics_Reporting', 'Analytics_Execution_Log')
+ORDER BY type_desc, name;
 
-SELECT
-    name AS View_Name,
-    type_desc AS Object_Type
-FROM sys.views
-WHERE schema_id = SCHEMA_ID('dbo')
-  AND name IN (
-      'vw_Executive_KPIs',
-      'vw_Campaign_Performance',
-      'vw_Channel_Performance',
-      'vw_Geography_Performance',
-      'vw_Platform_Performance',
-      'vw_CustomerSegment_Performance'
-  )
-ORDER BY name;
+SELECT COUNT(*) AS Objects_Found,
+       CASE WHEN COUNT(*) = 9 THEN 'PASS' ELSE 'FAIL' END AS Result
+FROM sys.objects
+WHERE name IN ('vw_Executive_KPIs', 'vw_Campaign_Performance', 'vw_Channel_Performance',
+               'vw_Geography_Performance', 'vw_Platform_Performance',
+               'vw_CustomerSegment_Performance', 'vw_Monthly_Performance',
+               'usp_Run_Analytics_Reporting', 'Analytics_Execution_Log');
 
-SELECT
-    COUNT(*) AS Available_Reporting_Views,
-    CASE
-        WHEN COUNT(*) = 6 THEN 'PASS'
-        ELSE 'REVIEW'
-    END AS Inventory_Status
-FROM sys.views
-WHERE schema_id = SCHEMA_ID('dbo')
-  AND name IN (
-      'vw_Executive_KPIs',
-      'vw_Campaign_Performance',
-      'vw_Channel_Performance',
-      'vw_Geography_Performance',
-      'vw_Platform_Performance',
-      'vw_CustomerSegment_Performance'
-  );
+-- 7.5.2 The seven final tables
+-- Run each one, right-click the result, and choose "Save Results As" to get a CSV file.
+SELECT * FROM vw_Executive_KPIs;
+SELECT * FROM vw_Campaign_Performance ORDER BY Total_Installs DESC;
+SELECT * FROM vw_Channel_Performance ORDER BY Total_Installs DESC;
+SELECT * FROM vw_Geography_Performance ORDER BY Total_Installs DESC;
+SELECT * FROM vw_Platform_Performance ORDER BY Total_Installs DESC;
+SELECT * FROM vw_CustomerSegment_Performance ORDER BY Total_Registrations DESC;
+SELECT * FROM vw_Monthly_Performance ORDER BY Month;
 
--- Business meaning: Verify that the six reporting
--- definitions needed for handover are present.
-
-
--- KERNEL 7.5 — Final Export Package
--- 7.5.2 — Prepare the Six Reporting Exports
--- Business question: Can the six reporting views
--- supply complete, reusable export datasets?
--- (Retrieve every final business report.)
-
-USE sweeps_db2;
-GO
-
--- 1. Executive performance
-SELECT *
-FROM dbo.vw_Executive_KPIs;
-
--- 2. Campaign performance
-SELECT *
-FROM dbo.vw_Campaign_Performance
-ORDER BY Total_Installs DESC, Campaign_ID;
-
--- 3. Channel performance
-SELECT *
-FROM dbo.vw_Channel_Performance
-ORDER BY Total_Installs DESC, Marketing_Channel;
-
--- 4. Geography performance
-SELECT *
-FROM dbo.vw_Geography_Performance
-ORDER BY Total_Installs DESC, Country_ID;
-
--- 5. Platform performance
-SELECT *
-FROM dbo.vw_Platform_Performance
-ORDER BY Total_Installs DESC, Platform_ID;
-
--- 6. Customer segment performance
-SELECT *
-FROM dbo.vw_CustomerSegment_Performance
-ORDER BY Total_Registrations DESC, CustomerSegment_ID;
-
--- Business meaning: Provide the final marketing
--- reporting datasets for CSV export.
-
-
--- KERNEL 7.5 — Final Export Package
--- 7.5.3 — Prepare the Monthly Performance Export
--- Business question: Can Midnight Arcade export
--- monthly FY2026 performance in chronological order?
--- (Make one reporting row for each month.)
-
-USE sweeps_db2;
-GO
-
-SELECT
-    D.Year,
-    D.Month,
-    SUM(F.Impressions) AS Total_Impressions,
-    SUM(F.Clicks) AS Total_Clicks,
-    SUM(F.Installs) AS Total_Installs,
-    SUM(F.Attributed_Registrations) AS Total_Registrations,
-    ROUND(SUM(F.Ad_Spend), 2) AS Total_Ad_Spend
-FROM dbo.Fact_Marketing_Staging AS F
-INNER JOIN dbo.Dim_Date_Staging AS D
-    ON F.Date_ID = D.Date_ID
-WHERE D.Year = 2026
-GROUP BY
-    D.Year,
-    D.Month
-ORDER BY
-    D.Year,
-    D.Month;
-
--- Business meaning: Show performance across all
--- twelve months for trend analysis and export.
-
-
--- KERNEL 7.5 — Final Export Package
--- 7.5.4 — Execution Audit Export
--- Business question: Can the delivery package
--- include its SQL execution audit history?
--- (Show when reporting procedures ran.)
-
-USE sweeps_db2;
-GO
-
+-- 7.5.3 The full log
+-- Every run ever made, oldest first. Save this one as a CSV too.
 SELECT
     Execution_ID,
     Process_Name,
@@ -14978,144 +3040,30 @@ SELECT
     End_Time,
     Execution_Status,
     Error_Message
-FROM dbo.Analytics_Execution_Log
-ORDER BY Execution_ID ASC;
-
--- Business meaning: Document reporting execution
--- outcomes, including successful and failed runs.
+FROM Analytics_Execution_Log
+ORDER BY Execution_ID;
 
 
--- KERNEL 7.5 — Final Export Package
--- 7.5.5 — Final Export Package Verification
--- Task: Reconcile all six reporting datasets.
--- (Check every report before handing it over.)
---
--- Business question (full): Can Midnight Arcade
--- verify that each of its six final SQL reporting
--- views contains the expected number of rows and
--- that its total impressions, clicks, installations,
--- registrations and advertising spend exactly
--- match the certified executive reporting baseline,
--- assigning a PASS or REVIEW status to every
--- reporting level?
---
--- Business question (short): Do all six reporting
--- outputs reconcile correctly before final handover?
+-- ============================================================
+-- WHAT WE FOUND AND WHAT TO DO
+-- ============================================================
 
-USE sweeps_db2;
-GO
+-- FINDINGS
+-- 1. Paid Search gives half the installs for just over a quarter of the money (A$2.35 each).
+-- 2. Paid Video is the worst value (A$14.50 each).
+-- 3. Four expensive campaigns took 34% of the money and gave 12% of the installs.
+-- 4. Android is cheaper than iOS (A$4.03 against A$4.56).
+-- 5. Only 16.86% of clicks become installs. This is where most people are lost.
+-- 6. We don't know who 679 of the 5,652 sign-ups are (12.01%).
 
-;WITH Export_Totals AS (
-    SELECT
-        'Executive' AS Reporting_Level,
-        COUNT(*) AS Actual_Rows,
-        1 AS Expected_Rows,
-        SUM(Total_Impressions) AS Total_Impressions,
-        SUM(Total_Clicks) AS Total_Clicks,
-        SUM(Total_Installs) AS Total_Installs,
-        SUM(Total_Registrations) AS Total_Registrations,
-        SUM(Total_Ad_Spend) AS Total_Ad_Spend
-    FROM dbo.vw_Executive_KPIs
+-- WHAT TO DO
+-- 1. Move A$1,000 from Paid Video to Paid Search as a test, and watch the cost per install.
+-- 2. Give Google Visitor Retarget and Game Search a little more money, one step at a time.
+-- 3. Look at the app store page, because people click but don't install.
+-- 4. Ask new players one question at sign-up, so fewer end up as Unknown.
+-- 5. Check these numbers every month with: EXEC usp_Run_Analytics_Reporting;
 
-    UNION ALL
-
-    SELECT
-        'Campaign', COUNT(*), 15,
-        SUM(Total_Impressions),
-        SUM(Total_Clicks),
-        SUM(Total_Installs),
-        SUM(Total_Registrations),
-        SUM(Total_Ad_Spend)
-    FROM dbo.vw_Campaign_Performance
-
-    UNION ALL
-
-    SELECT
-        'Channel', COUNT(*), 4,
-        SUM(Total_Impressions),
-        SUM(Total_Clicks),
-        SUM(Total_Installs),
-        SUM(Total_Registrations),
-        SUM(Total_Ad_Spend)
-    FROM dbo.vw_Channel_Performance
-
-    UNION ALL
-
-    SELECT
-        'Geography', COUNT(*), 5,
-        SUM(Total_Impressions),
-        SUM(Total_Clicks),
-        SUM(Total_Installs),
-        SUM(Total_Registrations),
-        SUM(Total_Ad_Spend)
-    FROM dbo.vw_Geography_Performance
-
-    UNION ALL
-
-    SELECT
-        'Platform', COUNT(*), 2,
-        SUM(Total_Impressions),
-        SUM(Total_Clicks),
-        SUM(Total_Installs),
-        SUM(Total_Registrations),
-        SUM(Total_Ad_Spend)
-    FROM dbo.vw_Platform_Performance
-
-    UNION ALL
-
-    SELECT
-        'Customer Segment', COUNT(*), 60,
-        SUM(Total_Impressions),
-        SUM(Total_Clicks),
-        SUM(Total_Installs),
-        SUM(Total_Registrations),
-        SUM(Total_Ad_Spend)
-    FROM dbo.vw_CustomerSegment_Performance
-)
-
-SELECT
-    T.Reporting_Level,
-    T.Actual_Rows,
-    T.Expected_Rows,
-    T.Total_Impressions,
-    T.Total_Clicks,
-    T.Total_Installs,
-    T.Total_Registrations,
-    T.Total_Ad_Spend,
-
-    CASE
-        WHEN T.Actual_Rows = T.Expected_Rows
-         AND T.Total_Impressions = E.Total_Impressions
-         AND T.Total_Clicks = E.Total_Clicks
-         AND T.Total_Installs = E.Total_Installs
-         AND T.Total_Registrations = E.Total_Registrations
-         AND T.Total_Ad_Spend = E.Total_Ad_Spend
-        THEN 'PASS'
-        ELSE 'REVIEW'
-    END AS Export_Verification_Status
-
-FROM Export_Totals AS T
-CROSS JOIN dbo.vw_Executive_KPIs AS E
-ORDER BY T.Reporting_Level;
-
-/*
-WHAT IS THIS TABLE TELLING THE BUSINESS?
-
-Checks that all six reporting views contain
-the expected number of reporting rows and
-reconcile with the executive KPI baseline.
-
-IMPORTANT:
-PASS confirms database reporting consistency.
-
-It does not independently confirm that CSV
-files were saved successfully or that their
-contents exactly match the database results.
-
-The monthly and audit CSV files require their
-own file-level checks during final handover.
-
-No underlying marketing data is modified.
-*/
-
-
+-- WHAT THIS DATA CAN'T TELL US
+-- It's synthetic data, so the results show the method, not real money earned.
+-- It has no revenue, so we know what a player costs but not what a player is worth.
+-- Costs may rise when you spend more on a channel. Only a real test can show that.
